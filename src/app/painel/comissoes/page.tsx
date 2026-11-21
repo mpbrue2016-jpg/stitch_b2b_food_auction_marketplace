@@ -3,12 +3,14 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { CommissionCalculator } from '@/components/CommissionCalculator';
+import { useAuth } from '@/components/AuthProvider';
 import { useEnvironment } from '@/components/EnvironmentProvider';
 import { DemoBadge, DidacticHint } from '@/components/DemoBadge';
 import { generateFinancialSummary } from '@/lib/commission-engine';
 import { EscrowOrder } from '@/lib/types';
 
 export default function PainelComissoesPage() {
+  const { user, loading: authLoading } = useAuth();
   const { isDemoMode, sandbox } = useEnvironment();
   const [orders, setOrders] = useState<EscrowOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -20,6 +22,12 @@ export default function PainelComissoesPage() {
       setLoading(false);
       return;
     }
+    if (authLoading) return;
+    if (!user) {
+      setOrders([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     fetch('/api/pedidos?env=original', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
@@ -27,8 +35,10 @@ export default function PainelComissoesPage() {
         setOrders(Array.isArray(data?.orders) ? data.orders : []);
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [isDemoMode, sandbox.simulatedOrders]);
+      .finally(() => {
+        setLoading(false);
+      });
+  }, [isDemoMode, sandbox.simulatedOrders, user, authLoading]);
 
   const visibleOrders = isDemoMode ? sandbox.simulatedOrders : orders;
   const summary = generateFinancialSummary(visibleOrders);
@@ -68,7 +78,7 @@ export default function PainelComissoesPage() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    setExportNotice(`Conciliação exportada (${orders.length} registros) em formato CSV.`);
+    setExportNotice(`Conciliação exportada (${visibleOrders.length} registros) em formato CSV.`);
     setTimeout(() => setExportNotice(null), 3500);
   };
 

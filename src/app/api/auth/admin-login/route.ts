@@ -10,7 +10,11 @@ import {
 } from '@/lib/auth-admin';
 import { buildAuditHash, extractClientIp, isValidCpfDigits, safeCompareSecrets } from '@/lib/security';
 import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin';
-import { isSupabaseServerConfigured, mapDbProfileToUserProfile } from '@/lib/supabase/server';
+import {
+  buildSessionFallbackProfile,
+  isSupabaseServerConfigured,
+  mapDbProfileToUserProfile,
+} from '@/lib/supabase/server';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
@@ -23,6 +27,17 @@ function applyCookies(
     response.cookies.set(name, value, options);
   });
   return response;
+}
+
+function translateAdminAuthError(rawMessage?: string | null): string {
+  const lower = (rawMessage || '').toLowerCase();
+  if (lower.includes('invalid login credentials')) {
+    return 'E-mail ou senha incorretos no Supabase Auth para mpbrue2016@gmail.com. Caso ainda não tenha criado este usuário no Supabase Auth, cadastre-o em /cadastro ou em Authentication → Users no Supabase (ou redefina a senha em "Esqueceu a senha?").';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'O e-mail mpbrue2016@gmail.com ainda aguarda confirmação no Supabase Auth. Confirme o link enviado ao e-mail ou aprove o usuário em Authentication → Users.';
+  }
+  return rawMessage || 'Credenciais de administrador inválidas.';
 }
 
 export async function GET() {
@@ -110,7 +125,7 @@ export async function POST(req: NextRequest) {
     if (authError || !authData.user) {
       return applyCookies(
         NextResponse.json(
-          { error: authError?.message || 'Credenciais de administrador inválidas.' },
+          { error: translateAdminAuthError(authError?.message) },
           { status: 401 }
         ),
         pendingCookies
@@ -159,8 +174,8 @@ export async function POST(req: NextRequest) {
     }
 
     let finalProfileRow = (profileRow || null) as Record<string, unknown> | null;
+    let schemaSyncPending = false;
 
-    // Garante vínculo e atualização idempotente do perfil único do Administrador Master (sem CNPJ, CPF fixo)
     const needsSync =
       !finalProfileRow ||
       finalProfileRow.role !== 'admin' ||
@@ -193,35 +208,50 @@ export async function POST(req: NextRequest) {
         .select('*')
         .maybeSingle();
 
-      // Fallback caso colunas de 20261120000000 ainda não existam, mantendo obrigatoriamente cpf e role = admin
-      if (syncErr && syncErr.code === '42703' && !syncErr.message?.includes('cpf')) {
+      // Fallback progressivo quando migrations 20261119000000 / 20261120000000 ainda não foram aplicadas no banco remoto
+      if (syncErr && (syncErr.code === '42703' || syncErr.code === '23502')) {
+        schemaSyncPending = true;
         delete adminUpsertPayload.tipo_pessoa;
         delete adminUpsertPayload.perfil_comercial;
         delete adminUpsertPayload.is_demo;
-        const retry = await dbClient
+        if (syncErr.message?.toLowerCase().includes('cpf')) {
+          delete adminUpsertPayload.cpf;
+        }
+        if (syncErr.code === '23502' || syncErr.message?.toLowerCase().includes('cnpj')) {
+          adminUpsertPayload.cnpj = `ADMIN-${soleCheck.cpfDigits}`;
+        }
+
+        let retry = await dbClient
           .from('profiles')
           .upsert(adminUpsertPayload, { onConflict: 'id' })
           .select('*')
           .maybeSingle();
+
+        if (retry.error && (retry.error.code === '42703' || retry.error.code === '23502')) {
+          if (retry.error.message?.toLowerCase().includes('cpf')) {
+            delete adminUpsertPayload.cpf;
+          }
+          if (!adminUpsertPayload.cnpj) {
+            adminUpsertPayload.cnpj = `ADMIN-${soleCheck.cpfDigits}`;
+          }
+          retry = await dbClient
+            .from('profiles')
+            .upsert(adminUpsertPayload, { onConflict: 'id' })
+            .select('*')
+            .maybeSingle();
+        }
+
         syncedRow = retry.data;
         syncErr = retry.error;
       }
 
-      if (syncErr || !syncedRow) {
-        await supabase.auth.signOut();
-        return applyCookies(
-          NextResponse.json(
-            {
-              error:
-                'Não foi possível sincronizar o perfil administrativo no banco. Aplique as migrations 20261119000000_admin_cpf_support.sql, 20261120000000_demo_vs_real_separation.sql e 20261121000000_sole_admin_restriction.sql no Supabase.',
-            },
-            { status: 409 }
-          ),
-          pendingCookies
-        );
+      if (syncedRow) {
+        finalProfileRow = syncedRow as Record<string, unknown>;
+      } else if (syncErr) {
+        // Quando RLS antiga (sem policy INSERT) + ausência de SUPABASE_SERVICE_ROLE_KEY impedem gravar em profiles,
+        // mantém a sessão autenticada do titular único verificado sem expulsá-lo com erro 409.
+        schemaSyncPending = true;
       }
-
-      finalProfileRow = syncedRow as Record<string, unknown>;
     }
 
     if (isSupabaseAdminConfigured) {
@@ -247,23 +277,18 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (!finalProfileRow) {
-      await supabase.auth.signOut();
-      return applyCookies(
-        NextResponse.json(
-          { error: 'Perfil administrativo não encontrado após sincronização.' },
-          { status: 403 }
-        ),
-        pendingCookies
-      );
-    }
+    const mapped = finalProfileRow
+      ? mapDbProfileToUserProfile(finalProfileRow, authData.user.email)
+      : buildSessionFallbackProfile(authData.user);
 
-    const mapped = mapDbProfileToUserProfile(finalProfileRow);
     if (mapped.role !== 'admin') {
       await supabase.auth.signOut();
       return applyCookies(
         NextResponse.json(
-          { error: 'Restrição administrativa não satisfeita no perfil.' },
+          {
+            error:
+              'Sua conta mpbrue2016@gmail.com está cadastrada no banco com perfil comum (não-admin) e não pôde ser promovida automaticamente. Execute a migration 20261121000000_sole_admin_restriction.sql no SQL Editor do Supabase ou configure SUPABASE_SERVICE_ROLE_KEY nas variáveis do servidor.',
+          },
           { status: 403 }
         ),
         pendingCookies
@@ -272,7 +297,10 @@ export async function POST(req: NextRequest) {
 
     return applyCookies(
       NextResponse.json({
-        message: 'Administrador Master único autenticado com CPF e e-mail fixos autorizados.',
+        message: schemaSyncPending
+          ? 'Administrador Master autenticado com sucesso (aplique as migrations pendentes no Supabase para persistir a coluna CPF).'
+          : 'Administrador Master único autenticado com CPF e e-mail fixos autorizados.',
+        schemaSyncPending,
         profile: mapped,
         session: authData.session
           ? {

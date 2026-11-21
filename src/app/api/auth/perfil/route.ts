@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  buildSessionFallbackProfile,
   getAuthenticatedUserAndProfile,
   isSupabaseServerConfigured,
   mapDbProfileToUserProfile,
@@ -29,18 +30,19 @@ export async function GET() {
     }
 
     let profile = ctx.profile;
-    if (!profile) {
+    let profileSyncPending = false;
+
+    if (!ctx.hasDbProfile) {
       const writer = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
       const meta = (ctx.user.user_metadata || {}) as Record<string, string | undefined>;
-      const isSoleAdminAccount =
-        isSoleAdminEmail(ctx.user.email) &&
-        (meta.role === 'admin' || isSoleAdminCpf(meta.cpf) || !meta.cnpj);
+      const isSoleAdminAccount = isSoleAdminEmail(ctx.user.email);
       const safeRole = isSoleAdminAccount
         ? 'admin'
         : meta.role === 'fornecedor'
         ? 'fornecedor'
         : 'comprador';
       const tipoPessoa = isSoleAdminAccount ? 'PF' : meta.tipo_pessoa === 'PF' ? 'PF' : 'PJ';
+      const metaCpf = meta.cpf && !isSoleAdminCpf(meta.cpf) ? meta.cpf : null;
       const fallbackInsert: Record<string, unknown> = {
         id: ctx.user.id,
         email: ctx.user.email || `${ctx.user.id}@placeholder.local`,
@@ -48,7 +50,7 @@ export async function GET() {
         tipo_pessoa: tipoPessoa,
         perfil_comercial: isSoleAdminAccount ? 'admin' : meta.perfil_comercial || safeRole,
         is_demo: false,
-        cpf: isSoleAdminAccount ? SOLE_ADMIN_CPF_FORMATTED : meta.cpf || null,
+        cpf: isSoleAdminAccount ? SOLE_ADMIN_CPF_FORMATTED : metaCpf,
         cnpj: isSoleAdminAccount
           ? null
           : tipoPessoa === 'PF'
@@ -73,23 +75,41 @@ export async function GET() {
         .select('*')
         .single();
 
-      if (upsertErr && upsertErr.code === '42703') {
+      if (upsertErr && (upsertErr.code === '42703' || upsertErr.code === '23502')) {
+        profileSyncPending = true;
         delete fallbackInsert.tipo_pessoa;
         delete fallbackInsert.perfil_comercial;
         delete fallbackInsert.is_demo;
-        if (!fallbackInsert.cnpj) {
-          fallbackInsert.cnpj = meta.cpf || `PF-${ctx.user.id.slice(0, 12).toUpperCase()}`;
+        if (upsertErr.message?.toLowerCase().includes('cpf')) {
+          delete fallbackInsert.cpf;
         }
-        const retry = await writer
+        if (!fallbackInsert.cnpj) {
+          fallbackInsert.cnpj = isSoleAdminAccount
+            ? 'ADMIN-11567025854'
+            : metaCpf || `PF-${ctx.user.id.slice(0, 12).toUpperCase()}`;
+        }
+        let retry = await writer
           .from('profiles')
           .upsert(fallbackInsert, { onConflict: 'id' })
           .select('*')
           .single();
+        if (retry.error && (retry.error.code === '42703' || retry.error.code === '23502') && 'cpf' in fallbackInsert) {
+          delete fallbackInsert.cpf;
+          retry = await writer
+            .from('profiles')
+            .upsert(fallbackInsert, { onConflict: 'id' })
+            .select('*')
+            .single();
+        }
         inserted = retry.data;
+      } else if (upsertErr) {
+        profileSyncPending = true;
       }
 
       if (inserted) {
-        profile = mapDbProfileToUserProfile(inserted as Record<string, unknown>);
+        profile = mapDbProfileToUserProfile(inserted as Record<string, unknown>, ctx.user.email);
+      } else if (!profile) {
+        profile = buildSessionFallbackProfile(ctx.user);
       }
     }
 
@@ -112,6 +132,7 @@ export async function GET() {
 
     return NextResponse.json({
       authenticated: true,
+      profileSyncPending,
       user: { id: ctx.user.id, email: ctx.user.email },
       profile,
       documents: docs || [],

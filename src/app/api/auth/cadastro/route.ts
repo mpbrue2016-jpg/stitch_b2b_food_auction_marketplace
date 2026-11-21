@@ -248,19 +248,30 @@ export async function POST(req: NextRequest) {
         .select('*')
         .single();
 
-      // Fallback caso a migration 20261120000000 ainda não tenha sido aplicada no DB
-      if (profileErr && profileErr.code === '42703') {
+      // Fallback caso as migrations 20261119000000 / 20261120000000 ainda não tenham sido aplicadas no DB
+      if (profileErr && (profileErr.code === '42703' || profileErr.code === '23502')) {
         delete profileInsert.tipo_pessoa;
         delete profileInsert.perfil_comercial;
         delete profileInsert.is_demo;
+        if (profileErr.message?.toLowerCase().includes('cpf')) {
+          delete profileInsert.cpf;
+        }
         if (!profileInsert.cnpj) {
           profileInsert.cnpj = formattedCpf || `PF-${createdUserId.slice(0, 10).toUpperCase()}`;
         }
-        const retry = await admin
+        let retry = await admin
           .from('profiles')
           .upsert(profileInsert, { onConflict: 'id' })
           .select('*')
           .single();
+        if (retry.error && (retry.error.code === '42703' || retry.error.code === '23502') && 'cpf' in profileInsert) {
+          delete profileInsert.cpf;
+          retry = await admin
+            .from('profiles')
+            .upsert(profileInsert, { onConflict: 'id' })
+            .select('*')
+            .single();
+        }
         profileRow = retry.data;
         profileErr = retry.error;
       }
@@ -326,9 +337,29 @@ export async function POST(req: NextRequest) {
     });
 
     if (signUpErr || !signUpData.user) {
+      const lowerMsg = signUpErr?.message?.toLowerCase() || '';
+      if (lowerMsg.includes('already') || lowerMsg.includes('registered')) {
+        return NextResponse.json(
+          {
+            error:
+              'Este e-mail já está cadastrado no Supabase Auth. Acesse /login (ou utilize /recuperar-senha caso precise redefinir sua senha).',
+          },
+          { status: 409 }
+        );
+      }
       return NextResponse.json(
         { error: signUpErr?.message || 'Erro ao concluir cadastro oficial.' },
         { status: 400 }
+      );
+    }
+
+    if (Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {
+      return NextResponse.json(
+        {
+          error:
+            'Este e-mail já possui cadastro ativo no Supabase Auth. Entre pela tela /login (use a aba Admin Master para o CPF 115.670.258-54) ou redefina a senha em /recuperar-senha.',
+        },
+        { status: 409 }
       );
     }
 
@@ -356,22 +387,33 @@ export async function POST(req: NextRequest) {
       const { error: pErr } = await supabase
         .from('profiles')
         .upsert(profileFallback, { onConflict: 'id' });
-      if (pErr && pErr.code === '42703') {
+      if (pErr && (pErr.code === '42703' || pErr.code === '23502')) {
         delete profileFallback.tipo_pessoa;
         delete profileFallback.perfil_comercial;
         delete profileFallback.is_demo;
+        if (pErr.message?.toLowerCase().includes('cpf')) {
+          delete profileFallback.cpf;
+        }
         if (!profileFallback.cnpj) {
           profileFallback.cnpj =
             formattedCpf || `PF-${signUpData.user.id.slice(0, 10).toUpperCase()}`;
         }
-        await supabase.from('profiles').upsert(profileFallback, { onConflict: 'id' });
+        const { error: retryErr } = await supabase
+          .from('profiles')
+          .upsert(profileFallback, { onConflict: 'id' });
+        if (retryErr && (retryErr.code === '42703' || retryErr.code === '23502') && 'cpf' in profileFallback) {
+          delete profileFallback.cpf;
+          await supabase.from('profiles').upsert(profileFallback, { onConflict: 'id' });
+        }
       }
     }
 
-    const redirectTo =
-      resolvedRole === 'fornecedor'
-        ? '/painel/fornecedor?env=original&welcome=1'
-        : '/painel/comprador?env=original&welcome=1';
+    const isAdminMasterEmail = isSoleAdminEmail(cleanEmail) && isSoleAdminCpf(formattedCpf || '');
+    const redirectTo = isAdminMasterEmail
+      ? '/painel/admin?env=original'
+      : resolvedRole === 'fornecedor'
+      ? '/painel/fornecedor?env=original&welcome=1'
+      : '/painel/comprador?env=original&welcome=1';
 
     const requiresEmailConfirmation = !signUpData.session;
 

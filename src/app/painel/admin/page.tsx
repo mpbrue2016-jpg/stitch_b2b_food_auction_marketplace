@@ -8,6 +8,8 @@ import { DemoBadge } from '@/components/DemoBadge';
 import { CommissionCalculator } from '@/components/CommissionCalculator';
 import { AdminBannerManager } from '@/components/AdminBannerManager';
 import { AdminConnectionChecker } from '@/components/AdminConnectionChecker';
+import { AdminSettingsCard } from '@/components/AdminSettingsCard';
+import { AdminGtinIntegrationPanel } from '@/components/AdminGtinIntegrationPanel';
 import { NotificationsInboxCard } from '@/components/AccountGovernanceSection';
 import { generateFinancialSummary } from '@/lib/commission-engine';
 import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
@@ -682,6 +684,12 @@ export default function PainelAdminPage() {
 
       {/* Embedded Commission Calculator & Split Engine */}
       <CommissionCalculator />
+
+      {/* Embedded Global System Settings (system_settings) */}
+      <AdminSettingsCard />
+
+      {/* Embedded GTIN Barcode API Monitor & Franchise Consumption */}
+      <AdminGtinIntegrationPanel />
 
       {/* Audit Log and Dispute Moderation Section */}
       <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline-variant/30 shadow-sm space-y-4 text-xs">

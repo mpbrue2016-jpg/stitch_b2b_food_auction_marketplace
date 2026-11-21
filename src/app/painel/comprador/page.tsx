@@ -337,7 +337,9 @@ export default function PainelCompradorPage() {
             <div className="space-y-3">
               {displayLots.slice(0, 6).map((lot) => {
                 const catName =
-                  categories.find((c) => c.id === lot.produto.categoriaId)?.nome || 'Geral B2B';
+                  categories.find(
+                    (c) => c.id === lot.produto.categoriaId || c.slug === lot.produto.categoriaId
+                  )?.nome || 'Geral B2B';
                 const isLotClosed = lot.status === 'encerrado' || lot.status === 'homologado';
                 const isUserLeader = Boolean(
                   !isDemoMode &&

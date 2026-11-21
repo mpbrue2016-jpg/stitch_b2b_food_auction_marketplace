@@ -12,6 +12,7 @@ import {
 } from '@/lib/supabase/mappers';
 import { buildAuditHash } from '@/lib/security';
 import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
+import { normalizeGtinString, sanitizeCest, sanitizeNcm } from '@/lib/gtin';
 import { DEMO_CATEGORIES, DEMO_SUPPLIER_ID, getDemoLots } from '@/lib/demo-data';
 import type { AuctionLot } from '@/lib/types';
 
@@ -403,11 +404,19 @@ export async function POST(req: NextRequest) {
       tipoFrete,
       laudoSanitarioAnvisa,
       imagemUrl,
+      embalagem,
+      peso,
+      ncm,
+      cest,
+      origemDadosGtin,
     } = body;
 
-    if (!titulo || !marca || !fabricante || !gtinEan || lanceInicial === undefined || lanceInicial === null) {
+    const normalizedGtin = normalizeGtinString(gtinEan);
+    const normalizedDun14 = normalizeGtinString(dun14);
+
+    if (!titulo || !marca || !fabricante || !normalizedGtin || lanceInicial === undefined || lanceInicial === null) {
       return NextResponse.json(
-        { error: 'Campos obrigatórios: título, marca, fabricante, GTIN/EAN-13 e lance inicial.' },
+        { error: 'Campos obrigatórios: título, marca, fabricante, GTIN/EAN e lance inicial.' },
         { status: 400 }
       );
     }
@@ -506,10 +515,14 @@ export async function POST(req: NextRequest) {
       marca: String(marca).trim(),
       fabricante: String(fabricante).trim(),
       origem_cd: String(origem || 'CD Jundiaí - SP').trim(),
-      gtin_ean: String(gtinEan).trim().slice(0, 14),
-      dun14: String(dun14 || `1${String(gtinEan).trim()}`).trim().slice(0, 14),
+      gtin_ean: normalizedGtin,
+      dun14: normalizedDun14 || (normalizedGtin.length === 14 ? normalizedGtin : `1${normalizedGtin}`.slice(0, 14)),
       imagem_url: resolvedImage,
-      embalagem: `Caixa c/ ${Math.round(unitsPerBox)} un`,
+      embalagem: String(embalagem || `Caixa c/ ${Math.round(unitsPerBox)} un`).trim().slice(0, 160),
+      peso: peso ? String(peso).trim().slice(0, 60) : null,
+      ncm: ncm ? sanitizeNcm(ncm) || null : null,
+      cest: cest ? sanitizeCest(cest) || null : null,
+      origem_dados_gtin: origemDadosGtin ? String(origemDadosGtin).trim().slice(0, 40) : null,
       unidades_por_embalagem: Math.round(unitsPerBox),
       total_caixas: Math.round(boxes),
       total_unidades: totalUnidades,
@@ -528,9 +541,20 @@ export async function POST(req: NextRequest) {
       .select('*')
       .single();
 
-    if (prodErr && (prodErr.code === '42703' || prodErr.message?.includes('is_demo') || prodErr.message?.includes('embalagem'))) {
+    if (
+      prodErr &&
+      (prodErr.code === '42703' ||
+        prodErr.message?.includes('is_demo') ||
+        prodErr.message?.includes('embalagem') ||
+        prodErr.message?.includes('ncm') ||
+        prodErr.message?.includes('peso'))
+    ) {
       delete productPayload.is_demo;
       delete productPayload.embalagem;
+      delete productPayload.peso;
+      delete productPayload.ncm;
+      delete productPayload.cest;
+      delete productPayload.origem_dados_gtin;
       const retry = await dbClient.from('products').insert(productPayload).select('*').single();
       productRow = retry.data;
       prodErr = retry.error;

@@ -1,6 +1,6 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
+import { isAuthorizedAdminProfile, isSoleAdminEmail, SOLE_ADMIN_CPF_FORMATTED } from '@/lib/auth-admin';
 import { isConfiguredSupabaseEnv } from '@/lib/supabase/config';
 
 const STRICT_ADMIN_PREFIXES = ['/painel/admin'];
@@ -58,12 +58,18 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  let user: { id: string; email?: string } | null = null;
+  let user: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null = null;
   try {
     const {
       data: { user: authUser },
     } = await supabase.auth.getUser();
-    user = authUser ? { id: authUser.id, email: authUser.email } : null;
+    user = authUser
+      ? {
+          id: authUser.id,
+          email: authUser.email,
+          user_metadata: (authUser.user_metadata || {}) as Record<string, unknown>,
+        }
+      : null;
   } catch {
     user = null;
   }
@@ -88,18 +94,44 @@ export async function middleware(request: NextRequest) {
 
   let role = 'comprador';
   try {
-    const { data: profile } = await supabase
+    let profileRes = await supabase
       .from('profiles')
       .select('role, status_aprovacao, email, cpf, is_demo')
       .eq('id', user.id)
       .maybeSingle();
+
+    if (profileRes.error && profileRes.error.code === '42703') {
+      const legacyRes = await supabase
+        .from('profiles')
+        .select('role, status_aprovacao, email')
+        .eq('id', user.id)
+        .maybeSingle();
+      profileRes = {
+        ...legacyRes,
+        data: legacyRes.data
+          ? {
+              ...legacyRes.data,
+              cpf: null,
+              is_demo: false,
+            }
+          : null,
+      } as typeof profileRes;
+    }
+
+    const profile = profileRes.data;
     if (profile?.role) {
       const rawRole = String(profile.role);
       if (rawRole === 'admin') {
+        const effectiveEmail = String(profile.email || user.email || '');
+        const effectiveCpf = profile.cpf
+          ? String(profile.cpf)
+          : isSoleAdminEmail(effectiveEmail)
+          ? SOLE_ADMIN_CPF_FORMATTED
+          : null;
         role = isAuthorizedAdminProfile({
           role: rawRole,
-          email: String(profile.email || user.email || ''),
-          cpf: profile.cpf ? String(profile.cpf) : null,
+          email: effectiveEmail,
+          cpf: effectiveCpf,
           is_demo: Boolean(profile.is_demo),
         })
           ? 'admin'
@@ -107,9 +139,13 @@ export async function middleware(request: NextRequest) {
       } else {
         role = rawRole;
       }
+    } else if (!profile && isSoleAdminEmail(user.email)) {
+      role = 'admin';
+    } else if (!profile && user.user_metadata?.role === 'fornecedor') {
+      role = 'fornecedor';
     }
   } catch {
-    role = 'comprador';
+    role = isSoleAdminEmail(user.email) ? 'admin' : 'comprador';
   }
 
   // Painel Admin Master é sempre restrito à role admin

@@ -9,6 +9,7 @@ import { ShelfLifeBadge } from '@/components/ShelfLifeBadge';
 import { useAuth } from '@/components/AuthProvider';
 import { addLotToCart } from '@/lib/cart-store';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { formatGtinOriginLabel } from '@/lib/gtin';
 import { AuctionBid, AuctionLot, ProductCategory } from '@/lib/types';
 
 export default function SalaLeilaoAoVivoPage() {
@@ -451,9 +452,23 @@ export default function SalaLeilaoAoVivoPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
               <div className="p-3 bg-surface-container-low rounded-xl space-y-1">
-                <span className="font-bold text-on-surface block">Códigos Oficiais GS1:</span>
-                <p className="text-on-surface-variant">EAN-13: <strong className="font-mono text-on-surface">{lot.produto.gtinEan}</strong></p>
+                <span className="font-bold text-on-surface block">Códigos Oficiais GS1 &amp; Fiscais:</span>
+                <p className="text-on-surface-variant">GTIN / EAN: <strong className="font-mono text-on-surface">{lot.produto.gtinEan}</strong></p>
                 <p className="text-on-surface-variant">DUN-14: <strong className="font-mono text-on-surface">{lot.produto.dun14}</strong></p>
+                {lot.produto.ncm && (
+                  <p className="text-on-surface-variant">NCM: <strong className="font-mono text-on-surface">{lot.produto.ncm}</strong></p>
+                )}
+                {lot.produto.cest && (
+                  <p className="text-on-surface-variant">CEST: <strong className="font-mono text-on-surface">{lot.produto.cest}</strong></p>
+                )}
+                {lot.produto.peso && (
+                  <p className="text-on-surface-variant">Peso / Conteúdo: <strong className="text-on-surface">{lot.produto.peso}</strong></p>
+                )}
+                {lot.produto.origemDadosGtin && (
+                  <span className="inline-block mt-1 px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed text-[10px] font-bold">
+                    Origem GTIN: {formatGtinOriginLabel(lot.produto.origemDadosGtin)}
+                  </span>
+                )}
               </div>
 
               <div className="p-3 bg-surface-container-low rounded-xl space-y-1">

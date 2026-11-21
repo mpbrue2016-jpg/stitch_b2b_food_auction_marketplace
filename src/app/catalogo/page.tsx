@@ -239,6 +239,34 @@ function CatalogoContent() {
           </div>
         </div>
 
+        {categoryFilter !== 'todas' && (() => {
+          const activeCategory = categories.find(
+            (c) => c.id === categoryFilter || c.slug === categoryFilter
+          );
+          const subs = activeCategory?.subcategorias || [];
+          if (subs.length === 0) return null;
+          return (
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-surface-container/60 text-[11px]">
+              <span className="font-bold uppercase text-on-surface-variant">
+                Subcategorias ({activeCategory?.nome}):
+              </span>
+              {subs.map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => setSearch(sub.nome.split('&')[0].trim())}
+                  className="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-primary-fixed hover:text-on-primary-fixed border border-outline-variant/30 font-semibold text-on-surface flex items-center gap-1 transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[14px] text-primary">
+                    {sub.icone || 'category'}
+                  </span>
+                  <span>{sub.nome}</span>
+                </button>
+              ))}
+            </div>
+          );
+        })()}
+
         <div className="flex items-center justify-between text-xs text-on-surface-variant pt-1 border-t border-surface-container">
           <span>
             Mostrando <strong>{filteredLots.length} lotes</strong> ({isDemoMode ? 'Ambiente Modelo' : 'Ambiente Original'})

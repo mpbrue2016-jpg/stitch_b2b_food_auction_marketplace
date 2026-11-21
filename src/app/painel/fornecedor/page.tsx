@@ -408,7 +408,9 @@ export default function PainelFornecedorPage() {
             Todos ({supplierLots.length})
           </button>
           {categories.map((cat) => {
-            const count = supplierLots.filter((l) => l.produto.categoriaId === cat.id).length;
+            const count = supplierLots.filter(
+              (l) => l.produto.categoriaId === cat.id || l.produto.categoriaId === cat.slug
+            ).length;
             const active = selectedSegment === cat.id;
             return (
               <button
@@ -441,31 +443,50 @@ export default function PainelFornecedorPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-container">
-              {loading ? (
-                <tr>
-                  <td colSpan={7} className="p-6 text-center text-on-surface-variant">
-                    Carregando lotes cadastrados...
-                  </td>
-                </tr>
-              ) : supplierLots.filter((l) =>
-                  selectedSegment === 'todos' ? true : l.produto.categoriaId === selectedSegment
-                ).length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-8 text-center text-on-surface-variant">
-                    Você ainda não publicou lotes reais no Ambiente Original.{' '}
-                    <Link href="/produtos/novo" className="text-primary font-bold hover:underline">
-                      Publicar primeiro lote agora
-                    </Link>
-                  </td>
-                </tr>
-              ) : (
-                supplierLots
-                  .filter((l) => (selectedSegment === 'todos' ? true : l.produto.categoriaId === selectedSegment))
-                  .map((lot) => {
-                    const catName =
-                      categories.find((c) => c.id === lot.produto.categoriaId)?.nome || 'Geral B2B';
-                    const isHomologado = lot.status === 'homologado';
-                    const isEncerrado = lot.status === 'encerrado';
+              {(() => {
+                const selectedCatObj = categories.find(
+                  (c) => c.id === selectedSegment || c.slug === selectedSegment
+                );
+                const visibleSupplierLots = supplierLots.filter((l) => {
+                  if (selectedSegment === 'todos') return true;
+                  return (
+                    l.produto.categoriaId === selectedSegment ||
+                    (selectedCatObj &&
+                      (l.produto.categoriaId === selectedCatObj.id ||
+                        l.produto.categoriaId === selectedCatObj.slug))
+                  );
+                });
+
+                if (loading) {
+                  return (
+                    <tr>
+                      <td colSpan={7} className="p-6 text-center text-on-surface-variant">
+                        Carregando lotes cadastrados...
+                      </td>
+                    </tr>
+                  );
+                }
+
+                if (visibleSupplierLots.length === 0) {
+                  return (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-on-surface-variant">
+                        Você ainda não publicou lotes reais no Ambiente Original.{' '}
+                        <Link href="/produtos/novo" className="text-primary font-bold hover:underline">
+                          Publicar primeiro lote agora
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                }
+
+                return visibleSupplierLots.map((lot) => {
+                  const catName =
+                    categories.find(
+                      (c) => c.id === lot.produto.categoriaId || c.slug === lot.produto.categoriaId
+                    )?.nome || 'Geral B2B';
+                  const isHomologado = lot.status === 'homologado';
+                  const isEncerrado = lot.status === 'encerrado';
                     return (
                       <tr key={lot.id} className="hover:bg-surface-container-low/50">
                         <td className="p-3 font-mono font-bold text-primary">
@@ -551,8 +572,8 @@ export default function PainelFornecedorPage() {
                         </td>
                       </tr>
                     );
-                  })
-              )}
+                  });
+                })()}
             </tbody>
           </table>
         </div>
@@ -678,6 +699,15 @@ export default function PainelFornecedorPage() {
                         ) : (
                           <span>{order.docaAgendada || 'Aguardando agendamento pelo comprador'}</span>
                         )}
+                        <div className="pt-1.5">
+                          <Link
+                            href={`/pedidos?orderId=${encodeURIComponent(order.id)}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-outline-variant/40 text-primary font-bold text-[10px] hover:bg-surface-container"
+                          >
+                            <span className="material-symbols-outlined text-[13px]">receipt_long</span>
+                            <span>NF-e / DANFE &amp; Termo</span>
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );

@@ -136,9 +136,24 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const normalizedEmail = email.trim().toLowerCase();
+      const { error } = await supabase.auth.signInWithPassword({
+        email: normalizedEmail,
+        password,
+      });
       if (error) {
-        setAuthError(error.message || 'Credenciais inválidas. Verifique e-mail e senha.');
+        const lower = (error.message || '').toLowerCase();
+        if (lower.includes('invalid login credentials')) {
+          setAuthError(
+            'E-mail ou senha incorretos no Supabase Auth, ou esta conta ainda não foi cadastrada. Confira os dados, clique em "Cadastrar agora" ou use "Esqueceu a senha?".'
+          );
+        } else if (lower.includes('email not confirmed')) {
+          setAuthError(
+            'Seu e-mail ainda aguarda confirmação no Supabase Auth. Confirme o link enviado na caixa de entrada antes de entrar.'
+          );
+        } else {
+          setAuthError(error.message || 'Credenciais inválidas. Verifique e-mail e senha.');
+        }
         setLoading(false);
         return;
       }
@@ -158,9 +173,46 @@ export default function LoginPage() {
 
       const actualRole = dbProfile.role as 'comprador' | 'fornecedor' | 'admin';
       if (actualRole === 'admin') {
+        if (cleanDoc.length === 11 && !exclusiveKeyRequired) {
+          const adminRes = await fetch('/api/auth/admin-login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              cpf: cleanDoc,
+              email: normalizedEmail,
+              password,
+            }),
+          });
+          const adminData = await adminRes.json().catch(() => null);
+          if (adminRes.ok) {
+            if (adminData?.session?.access_token && adminData?.session?.refresh_token) {
+              await supabase.auth.setSession({
+                access_token: adminData.session.access_token,
+                refresh_token: adminData.session.refresh_token,
+              });
+            }
+            await refreshProfile();
+            redirectAfterLogin('admin');
+            return;
+          }
+          await supabase.auth.signOut();
+          setRole('admin');
+          setCpf(formatCpf(cleanDoc));
+          setAuthError(
+            adminData?.error ||
+              'Conta administrativa detectada. Confira o CPF e o e-mail na aba Admin Master.'
+          );
+          setLoading(false);
+          return;
+        }
+
         await supabase.auth.signOut();
+        setRole('admin');
+        if (cleanDoc.length === 11) {
+          setCpf(formatCpf(cleanDoc));
+        }
         setAuthError(
-          'Conta administrativa detectada. Selecione a aba Admin Master e informe seu CPF (sem CNPJ).'
+          'Conta administrativa detectada. Confirme seu CPF e informe a Chave Exclusiva na aba Admin Master.'
         );
         setLoading(false);
         return;

@@ -2,7 +2,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { isConfiguredSupabaseEnv } from './config';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const serviceRoleKey =
+  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
 
 export const isSupabaseAdminConfigured = isConfiguredSupabaseEnv(supabaseUrl, serviceRoleKey);
 
@@ -16,7 +17,7 @@ export function createAdminSupabaseClient(): SupabaseClient {
   }
   if (!isSupabaseAdminConfigured) {
     throw new Error(
-      'Supabase Admin não configurado. Defina NEXT_PUBLIC_SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY.'
+      'Supabase Admin não configurado. Defina NEXT_PUBLIC_SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY (ou SUPABASE_SECRET_KEY).'
     );
   }
   if (!globalForAdminSupabase.__varejistaSupabaseAdminClient) {
@@ -27,6 +28,7 @@ export function createAdminSupabaseClient(): SupabaseClient {
         auth: {
           autoRefreshToken: false,
           persistSession: false,
+          detectSessionInUrl: false,
         },
       }
     );
