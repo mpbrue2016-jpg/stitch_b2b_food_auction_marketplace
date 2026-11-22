@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerSupabaseClient, isSupabaseServerConfigured } from '@/lib/supabase/server';
 import { mapDbCategoryToProductCategory } from '@/lib/supabase/mappers';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   if (!isSupabaseServerConfigured) {
     return NextResponse.json(

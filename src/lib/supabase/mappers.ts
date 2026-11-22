@@ -59,6 +59,7 @@ export function mapDbAuctionToAuctionLot(row: Record<string, unknown>): AuctionL
     fabricante: String(productRow.fabricante || ''),
     origem: String(productRow.origem_cd || 'CD São Paulo - SP'),
     categoriaId: String(productRow.categoria_id || ''),
+    fornecedorId: String(productRow.fornecedor_id || ''),
     gtinEan: String(productRow.gtin_ean || ''),
     dun14: String(productRow.dun14 || ''),
     imagemUrl: String(productRow.imagem_url || '/images/banners/banner-atacado-pallets.jpg'),

@@ -86,12 +86,12 @@ ON CONFLICT (chave) DO NOTHING;
 
 -- 4. Regras de Comissões Parametrizáveis (Take-Rate)
 INSERT INTO public.commission_rules (id, nome_modalidade, slug, percentual_padrao, taxa_minima, descricao, ativo) VALUES
-('r1000000-0000-0000-0000-000000000001', 'Leilões Industriais Padrão (Pregão)', 'leilao', 6.00, 150.00, 'Comissão administrativa padrão sobre leilões eletrônicos de grande volume.', TRUE),
-('r1000000-0000-0000-0000-000000000002', 'Giro Rápido & Validade Próxima (FEFO)', 'giro_rapido', 8.50, 100.00, 'Taxa para liquidação acelerada de lotes com validade inferior a 60 dias.', TRUE),
-('r1000000-0000-0000-0000-000000000003', 'Venda Direta & Cargas Fechadas (FOB)', 'venda_direta', 5.00, 200.00, 'Negociação direta de pallets fechados direto da fábrica.', TRUE),
-('r1000000-0000-0000-0000-000000000004', 'Intermediação & Arbitragem Especial B2B', 'operacao_especial', 20.00, 500.00, 'Operações especiais de alto risco ou garantia integral de recompra.', TRUE),
-('r1000000-0000-0000-0000-000000000005', 'Marketplace Cross-Docking', 'cross_docking', 4.50, 100.00, 'Operações de cross-docking sem estoque próprio.', TRUE),
-('r1000000-0000-0000-0000-000000000006', 'Liquidação de Estoque Sazonal', 'liquidacao_sazonal', 7.00, 50.00, 'Campanhas sazonais de liquidação (Black Friday, Natal, etc.).', TRUE)
+('b1000000-0000-0000-0000-000000000001', 'Leilões Industriais Padrão (Pregão)', 'leilao', 6.00, 150.00, 'Comissão administrativa padrão sobre leilões eletrônicos de grande volume.', TRUE),
+('b1000000-0000-0000-0000-000000000002', 'Giro Rápido & Validade Próxima (FEFO)', 'giro_rapido', 8.50, 100.00, 'Taxa para liquidação acelerada de lotes com validade inferior a 60 dias.', TRUE),
+('b1000000-0000-0000-0000-000000000003', 'Venda Direta & Cargas Fechadas (FOB)', 'venda_direta', 5.00, 200.00, 'Negociação direta de pallets fechados direto da fábrica.', TRUE),
+('b1000000-0000-0000-0000-000000000004', 'Intermediação & Arbitragem Especial B2B', 'operacao_especial', 20.00, 500.00, 'Operações especiais de alto risco ou garantia integral de recompra.', TRUE),
+('b1000000-0000-0000-0000-000000000005', 'Marketplace Cross-Docking', 'cross_docking', 4.50, 100.00, 'Operações de cross-docking sem estoque próprio.', TRUE),
+('b1000000-0000-0000-0000-000000000006', 'Liquidação de Estoque Sazonal', 'liquidacao_sazonal', 7.00, 50.00, 'Campanhas sazonais de liquidação (Black Friday, Natal, etc.).', TRUE)
 ON CONFLICT (slug) DO NOTHING;
 
 -- 5. Perfis de Usuário de Exemplo (para testes)

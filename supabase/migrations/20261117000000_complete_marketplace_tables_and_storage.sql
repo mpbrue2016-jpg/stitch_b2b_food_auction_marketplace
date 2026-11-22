@@ -5,7 +5,10 @@
 -- trigger auth.users -> profiles, colunas extras, Storage buckets e RLS
 -- ==============================================================================
 
--- 1. Colunas complementares em products, auctions e orders
+-- 1. Colunas complementares em categories, products, auctions e orders
+ALTER TABLE public.categories
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc', NOW());
+
 ALTER TABLE public.products
     ADD COLUMN IF NOT EXISTS embalagem VARCHAR(160);
 
@@ -307,21 +310,14 @@ CREATE POLICY "Partes veem transações PIX do pedido" ON public.payment_transac
 
 -- 10. Garantir categorias completas (incluindo Cerealista & Grãos) e Regras de Comissão
 INSERT INTO public.categories (id, nome, slug, icone, descricao) VALUES
-('c1000000-0000-0000-0000-000000000001', 'Alimentos Secos & Mercearia', 'alimentos-secos', 'inventory_2', 'Arroz, feijão, farinhas, massas e mercearia seca em fardos'),
-('c1000000-0000-0000-0000-000000000002', 'Laticínios & Frios', 'laticinios-frios', 'egg_alt', 'Leites UHT, queijos, manteigas e iogurtes com cadeia fria'),
-('c1000000-0000-0000-0000-000000000003', 'Bebidas & Sucos', 'bebidas-sucos', 'local_drink', 'Sucos integrais, refrigerantes, águas minerais e cervejas'),
-('c1000000-0000-0000-0000-000000000004', 'Óleos, Azeites & Gorduras', 'mercearia-basica', 'kitchen', 'Óleos vegetais de soja, milho, azeites, açúcar e sal'),
-('c1000000-0000-0000-0000-000000000005', 'Doces, Biscoitos & Bomboniere', 'mercearia-doce', 'cookie', 'Biscoitos recheados, chocolates, leite condensado e doces'),
-('c1000000-0000-0000-0000-000000000006', 'Higiene & Limpeza', 'higiene-limpeza', 'cleaning_services', 'Desinfetantes, detergentes e descartáveis industriais'),
-('c1000000-0000-0000-0000-000000000007', 'Cerealista & Grãos', 'cerealista', 'grain', 'Sacaria de arroz, feijão, milho, soja, aveia e grãos beneficiados'),
-('c1000000-0000-0000-0000-000000000008', 'Hortifruti & Frescos', 'hortifruti', 'eco', 'Produtos frescos, orgânicos e processados minimamente')
+('c1000000-0000-0000-0000-000000000011', 'Cerealista & Grãos', 'cerealista', 'grain', 'Sacaria de arroz, feijão, milho, soja, aveia e grãos beneficiados')
 ON CONFLICT (slug) DO NOTHING;
 
 INSERT INTO public.commission_rules (id, nome_modalidade, slug, percentual_padrao, taxa_minima, descricao, ativo) VALUES
-('r1000000-0000-0000-0000-000000000001', 'Leilões Industriais Padrão (Pregão)', 'leilao', 6.00, 150.00, 'Comissão padrão aplicada sobre pregões eletrônicos de grande volume.', TRUE),
-('r1000000-0000-0000-0000-000000000002', 'Giro Rápido & Validade Próxima (FEFO)', 'giro_rapido', 8.50, 100.00, 'Taxa para liquidação acelerada de lotes com validade inferior a 60 dias.', TRUE),
-('r1000000-0000-0000-0000-000000000003', 'Venda Direta & Cargas Fechadas (FOB)', 'venda_direta', 5.00, 200.00, 'Negociação direta de pallets fechados direto da fábrica.', TRUE),
-('r1000000-0000-0000-0000-000000000004', 'Intermediação & Arbitragem Especial B2B', 'operacao_especial', 20.00, 500.00, 'Operações com garantia integral de recompra ou lotes de alto valor agregado.', TRUE)
+('b1000000-0000-0000-0000-000000000001', 'Leilões Industriais Padrão (Pregão)', 'leilao', 6.00, 150.00, 'Comissão padrão aplicada sobre pregões eletrônicos de grande volume.', TRUE),
+('b1000000-0000-0000-0000-000000000002', 'Giro Rápido & Validade Próxima (FEFO)', 'giro_rapido', 8.50, 100.00, 'Taxa para liquidação acelerada de lotes com validade inferior a 60 dias.', TRUE),
+('b1000000-0000-0000-0000-000000000003', 'Venda Direta & Cargas Fechadas (FOB)', 'venda_direta', 5.00, 200.00, 'Negociação direta de pallets fechados direto da fábrica.', TRUE),
+('b1000000-0000-0000-0000-000000000004', 'Intermediação & Arbitragem Especial B2B', 'operacao_especial', 20.00, 500.00, 'Operações com garantia integral de recompra ou lotes de alto valor agregado.', TRUE)
 ON CONFLICT (slug) DO NOTHING;
 
 -- 11. Seed inicial dos 4 Banners Oficiais

@@ -6,6 +6,8 @@ import {
 } from '@/lib/supabase/server';
 import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   if (!isSupabaseServerConfigured) {
     return NextResponse.json({ error: 'Supabase não configurado.' }, { status: 503 });

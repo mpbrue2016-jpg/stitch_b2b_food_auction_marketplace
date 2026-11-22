@@ -296,7 +296,10 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const product = (auctionRow.products || {}) as Record<string, unknown>;
+      const productRaw = Array.isArray(auctionRow.products)
+        ? auctionRow.products[0]
+        : auctionRow.products;
+      const product = (productRaw || {}) as Record<string, unknown>;
       const supplierId = String(product.fornecedor_id || '');
       if (!supplierId) {
         return NextResponse.json({ error: 'Fornecedor do lote não identificado.' }, { status: 400 });

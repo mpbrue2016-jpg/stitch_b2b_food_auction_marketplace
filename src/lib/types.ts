@@ -39,6 +39,7 @@ export interface ProductBatch {
   fabricante: string;
   origem: string;
   categoriaId: string;
+  fornecedorId?: string;
   gtinEan: string;
   dun14: string;
   imagemUrl: string;
@@ -55,7 +56,7 @@ export interface ProductBatch {
   precoReferenciaMercado: number;
 }
 
-export type AuctionStatus = 'ativo' | 'reta_final' | 'encerrado' | 'homologado';
+export type AuctionStatus = 'ativo' | 'reta_final' | 'encerrado' | 'homologado' | 'cancelado';
 
 export interface AuctionLot {
   id: string;

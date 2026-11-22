@@ -35,5 +35,7 @@ Thumbs.db
 # Arquivos temporários e backups
 *.bak
 *.tmp
+*.tsbuildinfo
+supabase/.temp/
 stitch_original_backup/
 ../stitch_b2b_food_auction_marketplace_BACKUP_ORIGINAL/
