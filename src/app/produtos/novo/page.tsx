@@ -5,15 +5,34 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
+  Barcode,
   CheckCircle2,
   Factory,
   ImagePlus,
+  RefreshCw,
+  Save,
+  Search,
   Sparkles,
   Store,
   Upload,
 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
-import { ProductCategory } from '@/lib/types';
+import { useEnvironment } from '@/components/EnvironmentProvider';
+import { DemoBadge, DidacticHint } from '@/components/DemoBadge';
+import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
+import {
+  formatGtinOriginLabel,
+  normalizeGtinString,
+  sanitizeCest,
+  sanitizeNcm,
+  validateBarcodeInput,
+} from '@/lib/gtin';
+import type {
+  BarcodeLookupAttempt,
+  GtinCatalogProduct,
+  GtinDataOrigin,
+  ProductCategory,
+} from '@/lib/types';
 
 type LotPresetType = 'industria' | 'pequeno_mercado' | 'cerealista' | 'hortifruti' | 'higiene_limpeza';
 
@@ -78,6 +97,7 @@ function NovoProdutoContent() {
   const modeloParam = searchParams.get('modelo');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { user, profile, loading: authLoading } = useAuth();
+  const { isDemoMode, setEnvMode, simulateCreateProduct } = useEnvironment();
 
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [presetMode, setPresetMode] = useState<LotPresetType>(
@@ -85,6 +105,7 @@ function NovoProdutoContent() {
   );
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [simulatedModeCreated, setSimulatedModeCreated] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -112,6 +133,21 @@ function NovoProdutoContent() {
   const [tipoFrete, setTipoFrete] = useState<'FOB' | 'CIF'>('FOB');
   const [laudoAnvisa, setLaudoAnvisa] = useState(true);
   const [imagemUrl, setImagemUrl] = useState('/images/lotes/lote-arroz-5kg.webp');
+  const [embalagemDesc, setEmbalagemDesc] = useState('');
+  const [pesoProduto, setPesoProduto] = useState('');
+  const [ncmCodigo, setNcmCodigo] = useState('');
+  const [cestCodigo, setCestCodigo] = useState('');
+
+  // Consulta de Código de Barras GTIN (OSCBR -> SI5 Global -> Kodebar)
+  const [barcodeLookupInput, setBarcodeLookupInput] = useState('');
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [lookupNotice, setLookupNotice] = useState<string | null>(null);
+  const [lookupOrigin, setLookupOrigin] = useState<GtinDataOrigin | undefined>(undefined);
+  const [lookupOriginalOrigin, setLookupOriginalOrigin] = useState<string | undefined>(undefined);
+  const [lookupAttempts, setLookupAttempts] = useState<BarcodeLookupAttempt[]>([]);
+  const [lookupProductMeta, setLookupProductMeta] = useState<GtinCatalogProduct | null>(null);
+  const [savingCatalogManual, setSavingCatalogManual] = useState(false);
 
   const resolveCategoryBySlug = useCallback(
     (slug: string, list: ProductCategory[] = categories) =>
@@ -120,7 +156,7 @@ function NovoProdutoContent() {
   );
 
   useEffect(() => {
-    fetch('/api/categorias', { cache: 'no-store' })
+    fetch(`/api/categorias?env=${isDemoMode ? 'modelo' : 'original'}`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (Array.isArray(data?.categories) && data.categories.length > 0) {
@@ -134,19 +170,22 @@ function NovoProdutoContent() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [isDemoMode]);
 
   const applyPreset = useCallback(
     (mode: LotPresetType) => {
       setPresetMode(mode);
       setSubmitError(null);
+      setLookupError(null);
+      setLookupNotice(null);
+      setLookupProductMeta(null);
       if (mode === 'pequeno_mercado') {
         setTitulo('Sobra de Estoque · Café Torrado e Moído 500g (25 Caixas Fechadas)');
         setMarca('Pilão / Três Corações');
         setFabricante('Minimercado Central Bairro (Liquidação)');
         setCategoriaId(resolveCategoryBySlug('alimentos-secos'));
-        setGtinEan('7896089011358');
-        setDun14('17896089011355');
+        setGtinEan('7896089011357');
+        setDun14('17896089011354');
         setOrigem('Depósito Local · Zona Leste - SP');
         setUnidadesPorEmbalagem(12);
         setTotalCaixas(25);
@@ -248,6 +287,12 @@ function NovoProdutoContent() {
         setLaudoAnvisa(true);
         setImagemUrl('/images/lotes/lote-arroz-5kg.webp');
         setDescricao('');
+        setEmbalagemDesc('');
+        setPesoProduto('');
+        setNcmCodigo('');
+        setCestCodigo('');
+        setLookupOrigin(undefined);
+        setLookupAttempts([]);
       }
     },
     [categories, resolveCategoryBySlug]
@@ -305,6 +350,160 @@ function NovoProdutoContent() {
     }
   };
 
+  const matchCategoryByText = useCallback(
+    (categoryText: string) => {
+      if (!categoryText.trim() || categories.length === 0) return;
+      const clean = categoryText
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      const matched = categories.find((cat) => {
+        const catClean = cat.nome
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        return (
+          catClean.includes(clean) ||
+          clean.includes(catClean.split('&')[0].trim()) ||
+          cat.slug.replace('-', ' ').includes(clean)
+        );
+      });
+      if (matched) setCategoriaId(matched.id);
+    },
+    [categories]
+  );
+
+  const handleGtinLookup = async (customCode?: string, forceRefresh = false) => {
+    const raw = customCode ?? (barcodeLookupInput || gtinEan);
+    const validation = validateBarcodeInput(raw);
+    if (!validation.valid) {
+      setLookupError(validation.error || 'Código de barras inválido.');
+      setLookupNotice(null);
+      setLookupAttempts([]);
+      return;
+    }
+
+    const preservedCode = validation.gtin;
+    setBarcodeLookupInput(preservedCode);
+    setLookupLoading(true);
+    setLookupError(null);
+    setLookupNotice(null);
+
+    try {
+      const envQuery = isDemoMode ? 'modelo' : 'original';
+      const url = `/api/gtin?code=${encodeURIComponent(preservedCode)}&env=${envQuery}${
+        forceRefresh ? '&refresh=true' : ''
+      }`;
+      const res = await fetch(url, { cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+
+      if (Array.isArray(data?.attempts)) {
+        setLookupAttempts(data.attempts);
+      }
+
+      if (!res.ok || !data?.found || !data?.product) {
+        setLookupProductMeta(null);
+        setLookupOrigin('manual');
+        setLookupOriginalOrigin(undefined);
+        if (validation.format === 'GTIN-14') {
+          setDun14(preservedCode);
+        }
+        setGtinEan(preservedCode);
+        setLookupError(
+          data?.error ||
+            'Produto não encontrado nas bases externas. Preencha os dados manualmente abaixo.'
+        );
+        return;
+      }
+
+      const prod = data.product as GtinCatalogProduct;
+      setLookupProductMeta(prod);
+      setLookupOrigin(prod.origemDados);
+      setLookupOriginalOrigin(data.originalOrigin ? String(data.originalOrigin) : undefined);
+
+      // Preservar zeros à esquerda em todos os campos de código de barras
+      setGtinEan(prod.gtin);
+      if (prod.gtinTipo === 'GTIN-14') {
+        setDun14(prod.gtin);
+      }
+      if (prod.nome) setTitulo(prod.nome);
+      if (prod.marca) setMarca(prod.marca);
+      if (prod.descricao) setDescricao(prod.descricao);
+      if (prod.categoria) matchCategoryByText(prod.categoria);
+      if (prod.imagemUrl) setImagemUrl(prod.imagemUrl);
+      if (prod.peso) setPesoProduto(prod.peso);
+      if (prod.embalagem) setEmbalagemDesc(prod.embalagem);
+      if (prod.ncm) setNcmCodigo(prod.ncm);
+      if (prod.cest) setCestCodigo(prod.cest);
+
+      setLookupNotice(
+        `Produto "${prod.nome}" (${prod.gtinTipo}: ${prod.gtin}) preenchido automaticamente via ${formatGtinOriginLabel(
+          prod.origemDados
+        )}. Você pode editar qualquer campo manualmente.`
+      );
+    } catch {
+      setLookupError('Falha de comunicação ao consultar APIs de código de barras.');
+    } finally {
+      setLookupLoading(false);
+    }
+  };
+
+  const handleSaveManualCatalog = async () => {
+    const validation = validateBarcodeInput(gtinEan || barcodeLookupInput);
+    if (!validation.valid) {
+      setLookupError(validation.error || 'Informe um GTIN válido para salvar no catálogo.');
+      return;
+    }
+    if (!titulo.trim() || titulo.trim().length < 3) {
+      setLookupError('Informe o título/nome do produto (mínimo 3 caracteres) antes de salvar.');
+      return;
+    }
+
+    if (isDemoMode) {
+      setLookupOrigin('modelo_demo');
+      setLookupNotice(
+        `SIMULAÇÃO — AMBIENTE MODELO: Edição manual do GTIN ${validation.gtin} validada localmente.`
+      );
+      return;
+    }
+
+    setSavingCatalogManual(true);
+    setLookupError(null);
+    try {
+      const catNome = categories.find((c) => c.id === categoriaId)?.nome || '';
+      const res = await fetch('/api/gtin', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          gtin: validation.gtin,
+          nome: titulo.trim(),
+          marca: marca.trim(),
+          descricao: descricao.trim(),
+          categoria: catNome,
+          imagemUrl: imagemUrl.trim(),
+          peso: pesoProduto.trim(),
+          embalagem: embalagemDesc.trim() || `Caixa c/ ${unidadesPorEmbalagem} un`,
+          ncm: sanitizeNcm(ncmCodigo),
+          cest: sanitizeCest(cestCodigo),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.product) {
+        setLookupProductMeta(data.product);
+        setLookupOrigin(data.product.origemDados || 'manual');
+        setLookupNotice(
+          data.message || `GTIN ${validation.gtin} atualizado manualmente no Supabase.`
+        );
+      } else {
+        setLookupError(data?.error || 'Não foi possível salvar os dados manuais do GTIN.');
+      }
+    } catch {
+      setLookupError('Falha de comunicação ao salvar catálogo GTIN.');
+    } finally {
+      setSavingCatalogManual(false);
+    }
+  };
+
   const handleGenerateDescription = async () => {
     if (!titulo.trim()) return;
     setGeneratingDesc(true);
@@ -339,11 +538,6 @@ function NovoProdutoContent() {
     e.preventDefault();
     setSubmitError(null);
 
-    if (!user) {
-      setSubmitError('Faça login com uma conta fornecedora ou administrativa para publicar lotes.');
-      return;
-    }
-
     if (lanceInicial < 100) {
       setSubmitError('O lance inicial deve ser de no mínimo R$ 100,00.');
       return;
@@ -354,6 +548,60 @@ function NovoProdutoContent() {
     }
     if (precoArremate > 0 && precoArremate <= lanceInicial) {
       setSubmitError('O preço de arremate imediato deve ser superior ao lance inicial (ou deixe 0 para desativar).');
+      return;
+    }
+
+    if (isDemoMode) {
+      setSubmitting(true);
+      const simLot = simulateCreateProduct({
+        titulo,
+        lanceInicial,
+        incrementoMinimo,
+        precoArremateImediato: precoArremate > 0 ? precoArremate : undefined,
+        tipoVenda,
+        tipoFrete,
+        produto: {
+          id: '',
+          sku: '',
+          titulo,
+          descricao,
+          marca,
+          fabricante: fabricante || 'Empresa Demonstração (Modelo)',
+          origem,
+          categoriaId: categoriaId || 'alimentos-secos',
+          gtinEan: gtinEan || '7890000000001',
+          dun14: dun14 || '17890000000008',
+          imagemUrl,
+          embalagem: embalagemDesc.trim() || `Caixa c/ ${unidadesPorEmbalagem} un`,
+          unidadesPorEmbalagem,
+          totalCaixas,
+          totalUnidades: unidadesPorEmbalagem * totalCaixas,
+          paletes,
+          dataValidade,
+          diasRestantesValidade: 90,
+          statusShelfLife: 'atencao',
+          laudoSanitarioAnvisa: laudoAnvisa,
+          statusFiscal: 'homologado',
+          precoReferenciaMercado: Number(precoUnitarioEstimado) * 1.65,
+          peso: pesoProduto.trim() || undefined,
+          ncm: sanitizeNcm(ncmCodigo) || undefined,
+          cest: sanitizeCest(cestCodigo) || undefined,
+          origemDadosGtin: lookupOrigin || 'manual',
+          isDemo: true,
+        },
+      });
+      setCreatedLotCode(simLot.codigoLote);
+      setSimulatedModeCreated(true);
+      setSubmitting(false);
+      setSuccess(true);
+      setTimeout(() => {
+        router.push('/leiloes');
+      }, 1800);
+      return;
+    }
+
+    if (!user) {
+      setSubmitError('Faça login com uma conta fornecedora, anunciante ou administrativa para publicar lotes reais.');
       return;
     }
 
@@ -369,8 +617,8 @@ function NovoProdutoContent() {
           marca,
           fabricante,
           categoriaId,
-          gtinEan,
-          dun14,
+          gtinEan: normalizeGtinString(gtinEan),
+          dun14: normalizeGtinString(dun14),
           origem,
           unidadesPorEmbalagem,
           totalCaixas,
@@ -383,6 +631,11 @@ function NovoProdutoContent() {
           tipoFrete,
           laudoSanitarioAnvisa: laudoAnvisa,
           imagemUrl,
+          embalagem: embalagemDesc.trim() || undefined,
+          peso: pesoProduto.trim() || undefined,
+          ncm: sanitizeNcm(ncmCodigo) || undefined,
+          cest: sanitizeCest(cestCodigo) || undefined,
+          origemDadosGtin: lookupOrigin || 'manual',
         }),
       });
       const data = await res.json();
@@ -394,16 +647,21 @@ function NovoProdutoContent() {
       }
 
       setCreatedLotCode(data?.lot?.codigoLote || null);
+      setSimulatedModeCreated(false);
       setSubmitting(false);
       setSuccess(true);
       setTimeout(() => {
-        router.push('/leiloes');
+        router.push('/leiloes?env=original');
       }, 1500);
     } catch {
       setSubmitError('Falha de comunicação ao cadastrar o lote. Tente novamente.');
       setSubmitting(false);
     }
   };
+
+  const canPublishReal = Boolean(
+    user && (profile?.role === 'fornecedor' || isAuthorizedAdminProfile(profile))
+  );
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -418,6 +676,14 @@ function NovoProdutoContent() {
 
       {/* Title */}
       <div className="space-y-1">
+        {isDemoMode && (
+          <div className="mb-1 flex items-center gap-2 flex-wrap">
+            <DemoBadge compact />
+            <span className="text-[11px] font-bold text-amber-800">
+              Simulação de publicação no Ambiente Modelo
+            </span>
+          </div>
+        )}
         <h1 className="text-2xl sm:text-3xl font-extrabold text-on-surface">
           Publicar Lote ou Liquidar Estoque Parado
         </h1>
@@ -426,19 +692,41 @@ function NovoProdutoContent() {
         </p>
       </div>
 
-      {!authLoading && (!user || profile?.role === 'comprador') && (
+      {isDemoMode && (
+        <DidacticHint
+          title="Aqui você cadastra seus produtos"
+          text="Escolha um dos modelos rápidos abaixo ou preencha os campos para testar como um anúncio aparece nos pregões. A publicação será salva apenas na sua simulação demonstrativa."
+        />
+      )}
+
+      {isDemoMode && canPublishReal && (
+        <div className="p-4 rounded-2xl bg-secondary-container/25 border border-secondary/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <span className="font-bold text-on-surface">
+            Você já possui conta fornecedora real! Deseja publicar um produto verdadeiro no Ambiente Original?
+          </span>
+          <button
+            type="button"
+            onClick={() => setEnvMode('original')}
+            className="px-4 py-2 bg-secondary text-white font-bold rounded-xl shrink-0"
+          >
+            Mudar para Ambiente Original (Real)
+          </button>
+        </div>
+      )}
+
+      {!isDemoMode && !authLoading && !canPublishReal && (
         <div className="p-4 rounded-2xl bg-primary-fixed/40 border border-primary/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <span className="font-bold text-on-surface">
             {!user
-              ? 'Entre com uma conta Fornecedor ou Admin para publicar lotes reais no Supabase.'
-              : 'Seu perfil atual é Comprador. Apenas contas Fornecedor ou Admin publicam lotes.'}
+              ? 'Entre com uma conta Fornecedor, Vendedor ou Admin para publicar lotes reais no Supabase.'
+              : 'Seu perfil atual é Comprador. Apenas contas Fornecedor, Vendedor/Anunciante ou Admin publicam lotes reais.'}
           </span>
           {!user && (
             <Link
-              href="/login?redirect=/produtos/novo"
+              href="/cadastro"
               className="px-4 py-2 bg-primary text-white font-bold rounded-xl shrink-0 text-center"
             >
-              Entrar como Fornecedor
+              Cadastrar Fornecedor / Anunciante
             </Link>
           )}
         </div>
@@ -534,22 +822,165 @@ function NovoProdutoContent() {
 
       {success ? (
         <div className="p-8 bg-secondary-container/20 rounded-2xl border border-secondary/30 text-center space-y-3">
+          {simulatedModeCreated && (
+            <div className="flex justify-center">
+              <DemoBadge />
+            </div>
+          )}
           <CheckCircle2 className="w-12 h-12 text-secondary mx-auto" />
           <h3 className="font-bold text-xl text-secondary">
-            {createdLotCode ? `${createdLotCode} Cadastrado e Pregão Ativado!` : 'Lote Cadastrado e Pregão Ativado!'}
+            {simulatedModeCreated
+              ? `SIMULAÇÃO — AMBIENTE MODELO: ${createdLotCode || 'Lote'} publicado na demonstração!`
+              : createdLotCode
+              ? `${createdLotCode} Cadastrado e Pregão Ativado!`
+              : 'Lote Cadastrado e Pregão Ativado!'}
           </h3>
           <p className="text-xs text-on-surface-variant">
-            O lote foi homologado e já está visível para os compradores cadastrados com custódia fiduciária garantida. Redirecionando...
+            {simulatedModeCreated
+              ? 'Seu lote modelo entrou no catálogo demonstrativo local (com tarja MODELO) para você visualizar como funciona. Para anúncios comerciais reais, conclua seu cadastro oficial.'
+              : 'O lote foi homologado no Supabase sem tarja demonstrativa e já está visível no Ambiente Original para compradores reais. Redirecionando...'}
           </p>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="bg-surface-container-lowest p-6 sm:p-8 rounded-2xl border border-outline-variant/30 shadow-sm space-y-6 text-xs">
-          {/* Seção 1: Dados do Produto & Barcodes */}
+          {/* Seção 1: Dados do Produto & Consulta Inteligente GTIN */}
           <div className="space-y-4">
             <h3 className="text-sm font-extrabold text-primary uppercase tracking-wider flex items-center gap-1.5 border-b border-surface-container pb-2">
               <span className="material-symbols-outlined text-[18px]">inventory</span>
-              1. Identificação do Produto &amp; Foto do Lote
+              1. Identificação do Produto, Código de Barras (GS1) &amp; Foto
             </h3>
+
+            {/* Painel de Consulta Automática GTIN (OSCBR -> SI5 Global -> Kodebar) */}
+            <div className="p-4 rounded-xl bg-primary-fixed/30 border border-primary/30 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Barcode className="w-5 h-5 text-primary" />
+                  <div>
+                    <span className="font-extrabold text-xs text-on-surface uppercase block">
+                      Preenchimento Automático por Código de Barras (EAN-8, GTIN-12, EAN-13, GTIN-14)
+                    </span>
+                    <span className="text-[11px] text-on-surface-variant">
+                      Consulta em cascata no backend (OSCBR → SI5 Global → Kodebar) com cache local 24h + Supabase e zeros à esquerda preservados.
+                    </span>
+                  </div>
+                </div>
+                {lookupOrigin && (
+                  <span className="px-2.5 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed font-extrabold text-[10px] uppercase shrink-0 self-start sm:self-auto">
+                    Origem: {formatGtinOriginLabel(lookupOrigin)}
+                    {lookupOriginalOrigin &&
+                    lookupOriginalOrigin !== 'cache_supabase' &&
+                    lookupOriginalOrigin !== 'cache_memoria_24h'
+                      ? ` (${formatGtinOriginLabel(lookupOriginalOrigin)})`
+                      : ''}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="flex-1 relative">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={14}
+                    value={barcodeLookupInput}
+                    onChange={(e) => {
+                      const clean = normalizeGtinString(e.target.value);
+                      setBarcodeLookupInput(clean);
+                      setGtinEan(clean);
+                      if (clean.length === 14) setDun14(clean);
+                    }}
+                    placeholder="Digite ou bipe o código (ex: 07891000325858 ou 7896089011357)"
+                    className="w-full bg-white px-3 py-2.5 pr-24 rounded-xl border border-outline-variant/40 font-mono text-xs font-bold text-on-surface"
+                  />
+                  {barcodeLookupInput.length > 0 && (
+                    <span className="absolute right-2.5 top-2 px-2 py-0.5 rounded bg-surface-container text-[10px] font-bold text-primary">
+                      {validateBarcodeInput(barcodeLookupInput).format ||
+                        `${barcodeLookupInput.length} dígitos`}
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={lookupLoading || !barcodeLookupInput}
+                  onClick={() => void handleGtinLookup()}
+                  className="px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-white font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>{lookupLoading ? 'Consultando APIs...' : 'Consultar Código'}</span>
+                </button>
+
+                {!isDemoMode && lookupProductMeta && (
+                  <button
+                    type="button"
+                    disabled={lookupLoading}
+                    onClick={() => void handleGtinLookup(undefined, true)}
+                    title="Forçar atualização nas APIs externas"
+                    className="px-3 py-2.5 rounded-xl bg-white hover:bg-surface-container border border-outline-variant/40 text-primary font-bold text-xs flex items-center justify-center gap-1 shrink-0 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${lookupLoading ? 'animate-spin' : ''}`} />
+                    <span>Atualizar API</span>
+                  </button>
+                )}
+              </div>
+
+              {isDemoMode && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span className="font-bold text-on-surface-variant">Testar códigos Modelo:</span>
+                  {[
+                    { code: '00123457', label: 'EAN-8 (00123457)' },
+                    { code: '012345678905', label: 'GTIN-12 (012345678905)' },
+                    { code: '7896089011357', label: 'EAN-13 (7896089011357)' },
+                    { code: '07891000325858', label: 'GTIN-14 (07891000325858)' },
+                  ].map((sample) => (
+                    <button
+                      key={sample.code}
+                      type="button"
+                      onClick={() => {
+                        setBarcodeLookupInput(sample.code);
+                        void handleGtinLookup(sample.code);
+                      }}
+                      className="px-2 py-1 rounded bg-white hover:bg-surface-container border border-outline-variant/40 font-mono font-bold text-primary"
+                    >
+                      {sample.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {lookupNotice && (
+                <div className="p-2.5 rounded-lg bg-secondary-container/30 border border-secondary/40 text-secondary font-bold text-[11px]">
+                  {lookupNotice}
+                </div>
+              )}
+
+              {lookupError && (
+                <div className="p-2.5 rounded-lg bg-error-container/70 border border-error/40 text-on-error-container font-bold text-[11px]">
+                  {lookupError}
+                </div>
+              )}
+
+              {lookupAttempts.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span className="font-bold text-on-surface-variant">Rastreio sequencial:</span>
+                  {lookupAttempts.map((att, idx) => (
+                    <span
+                      key={`${att.provider}-${idx}`}
+                      title={att.mensagem}
+                      className={`px-2 py-0.5 rounded font-bold border ${
+                        att.status === 'encontrado' || att.status === 'cache_hit'
+                          ? 'bg-secondary-fixed text-on-secondary-fixed border-secondary/30'
+                          : att.status === 'erro_autenticacao' || att.status === 'franquia_esgotada'
+                          ? 'bg-error-container text-on-error-container border-error/30'
+                          : 'bg-white text-on-surface-variant border-outline-variant/30'
+                      }`}
+                    >
+                      {att.nomeExibicao}: {att.status} ({att.latenciaMs}ms)
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
 
             <div>
               <label className="block font-bold text-on-surface uppercase mb-1">Título Comercial do Lote:</label>
@@ -602,6 +1033,12 @@ function NovoProdutoContent() {
                     fill
                     sizes="(max-width: 640px) 100vw, 280px"
                     referrerPolicy="no-referrer"
+                    onError={() => {
+                      if (imagemUrl !== '/images/lotes/lote-arroz-5kg.webp') {
+                        setImagemUrl('/images/lotes/lote-arroz-5kg.webp');
+                        setImageError('Imagem externa indisponível; aplicada imagem padrão do catálogo.');
+                      }
+                    }}
                     className="object-cover"
                   />
                 </div>
@@ -715,41 +1152,128 @@ function NovoProdutoContent() {
               </div>
             </div>
 
-            {/* GS1 Barcodes */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 bg-surface-container-low rounded-xl border border-outline-variant/20">
-              <div>
-                <label className="block font-bold text-on-surface uppercase mb-1">GTIN / EAN-13 (Código de Barras):</label>
-                <input
-                  type="text"
-                  value={gtinEan}
-                  onChange={(e) => setGtinEan(e.target.value)}
-                  placeholder="7890000000000"
-                  className="w-full bg-white px-3 py-2 rounded-lg border border-outline-variant/40 font-mono text-xs"
-                  required
-                />
+            {/* GS1 Barcodes & Classificação Fiscal */}
+            <div className="space-y-3 p-4 bg-surface-container-low rounded-xl border border-outline-variant/20">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-bold text-on-surface uppercase mb-1">
+                    GTIN / EAN / UPC (Zeros Preservados):
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={14}
+                    value={gtinEan}
+                    onChange={(e) => {
+                      const clean = normalizeGtinString(e.target.value);
+                      setGtinEan(clean);
+                      setBarcodeLookupInput(clean);
+                    }}
+                    placeholder="0789000000000"
+                    className="w-full bg-white px-3 py-2 rounded-lg border border-outline-variant/40 font-mono text-xs"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-on-surface uppercase mb-1">
+                    DUN-14 (Caixa Coletiva - Opcional):
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={14}
+                    value={dun14}
+                    onChange={(e) => setDun14(normalizeGtinString(e.target.value))}
+                    placeholder="01789000000007"
+                    className="w-full bg-white px-3 py-2 rounded-lg border border-outline-variant/40 font-mono text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-on-surface uppercase mb-1">
+                    Local de Retirada / Origem:
+                  </label>
+                  <input
+                    type="text"
+                    value={origem}
+                    onChange={(e) => setOrigem(e.target.value)}
+                    placeholder="Ex: Minimercado / CD Local - SP"
+                    className="w-full bg-white px-3 py-2 rounded-lg border border-outline-variant/40 text-xs"
+                    required
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block font-bold text-on-surface uppercase mb-1">DUN-14 (Caixa Coletiva - Opcional):</label>
-                <input
-                  type="text"
-                  value={dun14}
-                  onChange={(e) => setDun14(e.target.value)}
-                  placeholder="17890000000007"
-                  className="w-full bg-white px-3 py-2 rounded-lg border border-outline-variant/40 font-mono text-xs"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-outline-variant/20">
+                <div>
+                  <label className="block font-bold text-on-surface uppercase mb-1">Peso / Conteúdo:</label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={pesoProduto}
+                    onChange={(e) => setPesoProduto(e.target.value)}
+                    placeholder="Ex: 500 g ou 10,5 kg"
+                    className="w-full bg-white px-3 py-2 rounded-lg border border-outline-variant/40 text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-on-surface uppercase mb-1">Embalagem Comercial:</label>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={embalagemDesc}
+                    onChange={(e) => setEmbalagemDesc(e.target.value)}
+                    placeholder={`Ex: Caixa c/ ${unidadesPorEmbalagem} un`}
+                    className="w-full bg-white px-3 py-2 rounded-lg border border-outline-variant/40 text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-on-surface uppercase mb-1">NCM (Fiscal 8 díg.):</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={8}
+                    value={ncmCodigo}
+                    onChange={(e) => setNcmCodigo(sanitizeNcm(e.target.value))}
+                    placeholder="Ex: 09012100"
+                    className="w-full bg-white px-3 py-2 rounded-lg border border-outline-variant/40 font-mono text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-on-surface uppercase mb-1">CEST (7 díg. opcional):</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={7}
+                    value={cestCodigo}
+                    onChange={(e) => setCestCodigo(sanitizeCest(e.target.value))}
+                    placeholder="Ex: 1709600"
+                    className="w-full bg-white px-3 py-2 rounded-lg border border-outline-variant/40 font-mono text-xs"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block font-bold text-on-surface uppercase mb-1">Local de Retirada / Origem:</label>
-                <input
-                  type="text"
-                  value={origem}
-                  onChange={(e) => setOrigem(e.target.value)}
-                  placeholder="Ex: Minimercado / CD Local - SP"
-                  className="w-full bg-white px-3 py-2 rounded-lg border border-outline-variant/40 text-xs"
-                  required
-                />
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] text-on-surface-variant">
+                  Editou algum dado ou preencheu manualmente? Salve no catálogo Supabase sem duplicar o GTIN:
+                </span>
+                <button
+                  type="button"
+                  disabled={savingCatalogManual || !gtinEan || !titulo.trim()}
+                  onClick={() => void handleSaveManualCatalog()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-surface-container border border-outline-variant/40 text-primary font-bold text-[11px] disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>
+                    {savingCatalogManual
+                      ? 'Salvando GTIN...'
+                      : 'Salvar / Atualizar Ficha no Catálogo GTIN'}
+                  </span>
+                </button>
               </div>
             </div>
           </div>
@@ -939,7 +1463,7 @@ function NovoProdutoContent() {
             </Link>
             <button
               type="submit"
-              disabled={submitting || !user}
+              disabled={submitting || (!isDemoMode && !canPublishReal)}
               className="px-6 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-white text-xs font-bold shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50"
             >
               {submitting ? (
@@ -947,7 +1471,11 @@ function NovoProdutoContent() {
               ) : (
                 <>
                   <span className="material-symbols-outlined text-[18px]">publish</span>
-                  <span>Publicar Lote no Marketplace</span>
+                  <span>
+                    {isDemoMode
+                      ? 'Simular Publicação no Ambiente Modelo'
+                      : 'Publicar Lote no Ambiente Original'}
+                  </span>
                 </>
               )}
             </button>

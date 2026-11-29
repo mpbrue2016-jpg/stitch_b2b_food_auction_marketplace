@@ -8,6 +8,8 @@ import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supa
 import { mapDbOrderToEscrowOrder } from '@/lib/supabase/mappers';
 import { buildAuditHash, buildSha256Hash } from '@/lib/security';
 import { generatePixEmvPayload } from '@/lib/pix-emv';
+import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
+import { DEMO_ORDERS, DEMO_SUPPLIER_ID } from '@/lib/demo-data';
 
 const ORDER_SELECT = `
   *,
@@ -16,7 +18,36 @@ const ORDER_SELECT = `
   fornecedor:profiles!orders_fornecedor_id_fkey(id, nome_fantasia, razao_social)
 `;
 
+function isDemoOrderRow(row: Record<string, unknown>): boolean {
+  if (typeof row.is_demo === 'boolean') return row.is_demo;
+  return (
+    String(row.id || '').startsWith('o1000000-') ||
+    String(row.fornecedor_id || '') === DEMO_SUPPLIER_ID
+  );
+}
+
 export async function GET(req: NextRequest) {
+  const { searchParams } = new URL(req.url);
+  const envParam = searchParams.get('env');
+  const orderIdParam = searchParams.get('orderId') || searchParams.get('id');
+
+  if (envParam === 'modelo') {
+    if (orderIdParam) {
+      const demoOrd = DEMO_ORDERS.find(
+        (o) => o.id === orderIdParam || o.codigoPedido === orderIdParam
+      );
+      if (!demoOrd) {
+        return NextResponse.json({ error: 'Pedido modelo não encontrado.' }, { status: 404 });
+      }
+      return NextResponse.json({ order: demoOrd, pix: null, env: 'modelo' });
+    }
+    return NextResponse.json({
+      orders: DEMO_ORDERS,
+      summary: generateFinancialSummary(DEMO_ORDERS),
+      env: 'modelo',
+    });
+  }
+
   if (!isSupabaseServerConfigured) {
     return NextResponse.json(
       { error: 'Supabase não configurado no ambiente.', orders: [] },
@@ -32,9 +63,6 @@ export async function GET(req: NextRequest) {
         { status: 401 }
       );
     }
-
-    const { searchParams } = new URL(req.url);
-    const orderIdParam = searchParams.get('orderId') || searchParams.get('id');
 
     const dbClient = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
 
@@ -52,10 +80,15 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: 'Pedido não localizado.' }, { status: 404 });
       }
 
+      const isAdmin = isAuthorizedAdminProfile(ctx.profile);
+      if (isDemoOrderRow(singleOrder as Record<string, unknown>) && !isAdmin) {
+        return NextResponse.json({ error: 'Pedido pertence ao Ambiente Modelo.' }, { status: 404 });
+      }
+
       const isOwner =
         String(singleOrder.comprador_id) === ctx.user.id ||
         String(singleOrder.fornecedor_id) === ctx.user.id ||
-        ctx.profile.role === 'admin';
+        isAdmin;
 
       if (!isOwner) {
         return NextResponse.json({ error: 'Acesso negado a este pedido.' }, { status: 403 });
@@ -78,6 +111,7 @@ export async function GET(req: NextRequest) {
               valor: Number(txRow.valor ?? singleOrder.valor_total_arremate),
             }
           : null,
+        env: 'original',
       });
     }
 
@@ -86,10 +120,12 @@ export async function GET(req: NextRequest) {
       .select(ORDER_SELECT)
       .order('created_at', { ascending: false });
 
-    if (ctx.profile.role === 'comprador') {
-      query = query.eq('comprador_id', ctx.user.id);
-    } else if (ctx.profile.role === 'fornecedor') {
-      query = query.eq('fornecedor_id', ctx.user.id);
+    if (!isAuthorizedAdminProfile(ctx.profile)) {
+      if (ctx.profile.role === 'fornecedor') {
+        query = query.eq('fornecedor_id', ctx.user.id);
+      } else {
+        query = query.eq('comprador_id', ctx.user.id);
+      }
     }
 
     const { data, error } = await query;
@@ -97,10 +133,15 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message, orders: [] }, { status: 500 });
     }
 
-    const orders = (data || []).map((r) => mapDbOrderToEscrowOrder(r as Record<string, unknown>));
+    // Garante que pedidos demonstrativos não sejam misturados com os pedidos reais do usuário
+    const realOrders = (data || [])
+      .filter((r) => !isDemoOrderRow(r as Record<string, unknown>))
+      .map((r) => mapDbOrderToEscrowOrder(r as Record<string, unknown>));
+
     return NextResponse.json({
-      orders,
-      summary: generateFinancialSummary(orders),
+      orders: realOrders,
+      summary: generateFinancialSummary(realOrders),
+      env: 'original',
     });
   } catch (err) {
     console.error('Erro em GET /api/pedidos:', err);
@@ -135,22 +176,97 @@ export async function POST(req: NextRequest) {
       sourceType = 'buy_now',
       proposalId,
       orderIdToConfirm,
+      pixComprovanteCodigo,
     } = body;
 
     const dbClient = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
 
     if (orderIdToConfirm) {
-      return NextResponse.json(
-        { error: 'O pagamento só pode ser confirmado por um webhook autenticado do provedor.' },
-        { status: 409 }
-      );
+      if (String(orderIdToConfirm).startsWith('demo-') || String(orderIdToConfirm).startsWith('o1000000-')) {
+        return NextResponse.json(
+          { error: 'Ambiente Modelo não permite liquidação financeira real.' },
+          { status: 403 }
+        );
+      }
+
+      const { data: existingOrder, error: exErr } = await dbClient
+        .from('orders')
+        .select(ORDER_SELECT)
+        .eq('id', orderIdToConfirm)
+        .maybeSingle();
+
+      if (exErr || !existingOrder) {
+        return NextResponse.json({ error: 'Pedido não localizado.' }, { status: 404 });
+      }
+      if (isDemoOrderRow(existingOrder as Record<string, unknown>)) {
+        return NextResponse.json(
+          { error: 'Ambiente Modelo não permite liquidação financeira real.' },
+          { status: 403 }
+        );
+      }
+      if (
+        String(existingOrder.comprador_id) !== ctx.user.id &&
+        !isAuthorizedAdminProfile(ctx.profile)
+      ) {
+        return NextResponse.json({ error: 'Acesso negado a este pedido.' }, { status: 403 });
+      }
+
+      const { data: updatedOrder, error: updErr } = await dbClient
+        .from('orders')
+        .update({
+          status_pagamento: 'em_custodia_escrow',
+          comprovante_pix_spi:
+            typeof pixComprovanteCodigo === 'string' && pixComprovanteCodigo.trim()
+              ? pixComprovanteCodigo.trim().slice(0, 180)
+              : existingOrder.comprovante_pix_spi,
+        })
+        .eq('id', orderIdToConfirm)
+        .select(ORDER_SELECT)
+        .single();
+
+      if (updErr || !updatedOrder) {
+        return NextResponse.json({ error: updErr?.message || 'Erro ao confirmar depósito.' }, { status: 500 });
+      }
+
+      if (existingOrder.auction_id) {
+        await dbClient
+          .from('auctions')
+          .update({ status: 'homologado', vencedor_id: existingOrder.comprador_id })
+          .eq('id', existingOrder.auction_id);
+      }
+
+      await dbClient
+        .from('payment_transactions')
+        .update({
+          status: 'pago',
+          paid_at: new Date().toISOString(),
+          e2e_id:
+            typeof pixComprovanteCodigo === 'string' && pixComprovanteCodigo.trim()
+              ? pixComprovanteCodigo.trim().slice(0, 80)
+              : null,
+        })
+        .eq('order_id', existingOrder.id);
+
+      return NextResponse.json({
+        message: 'Depósito Escrow homologado e pedido gerado com sucesso',
+        order: mapDbOrderToEscrowOrder(updatedOrder as Record<string, unknown>),
+      });
     }
 
-    // Caso 2: Criação de nova ordem com preço autoritativo derivado no servidor
     if (!loteId) {
       return NextResponse.json(
         { error: 'Parâmetro obrigatório: loteId.' },
         { status: 400 }
+      );
+    }
+
+    if (String(loteId).startsWith('demo-') || String(loteId).startsWith('a1000000-')) {
+      return NextResponse.json(
+        {
+          error:
+            'Ambiente Modelo é apenas demonstrativo. Não é permitido criar ordens de pagamento reais para lotes modelo.',
+        },
+        { status: 403 }
       );
     }
 
@@ -164,6 +280,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Lote não encontrado no banco de dados.' }, { status: 404 });
     }
 
+    const product = auctionRow.products as Record<string, unknown>;
+    if (
+      (auctionRow as Record<string, unknown>).is_demo === true ||
+      product.is_demo === true ||
+      String(product.fornecedor_id || '') === DEMO_SUPPLIER_ID
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            'Ambiente Modelo é apenas demonstrativo. Não é permitido realizar transações reais em lotes modelo.',
+        },
+        { status: 403 }
+      );
+    }
+
     if (
       (auctionRow.status === 'homologado' || auctionRow.status === 'cancelado') &&
       sourceType !== 'proposal'
@@ -174,7 +305,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const product = auctionRow.products as Record<string, unknown>;
     const supplierId = String(product.fornecedor_id || '');
     if (!supplierId) {
       return NextResponse.json({ error: 'Fornecedor do lote não identificado.' }, { status: 400 });
@@ -209,7 +339,7 @@ export async function POST(req: NextRequest) {
       if (
         auctionRow.vencedor_id &&
         String(auctionRow.vencedor_id) !== ctx.user.id &&
-        ctx.profile.role !== 'admin'
+        !isAuthorizedAdminProfile(ctx.profile)
       ) {
         return NextResponse.json(
           { error: 'Apenas o detentor do maior lance vencedor pode liquidar este arremate.' },
@@ -218,7 +348,6 @@ export async function POST(req: NextRequest) {
       }
       authoritativeAmount = Number(auctionRow.lance_atual ?? auctionRow.lance_inicial);
     } else {
-      // buy_now / venda direta
       authoritativeAmount = Number(
         auctionRow.preco_arremate_imediato ?? auctionRow.lance_atual ?? auctionRow.lance_inicial
       );
@@ -231,26 +360,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Buscar regra de comissão vigente no banco
-    const { data: ruleRow, error: ruleError } = await dbClient
+    const { data: ruleRow } = await dbClient
       .from('commission_rules')
       .select('percentual_padrao')
       .eq('slug', modalidadeSlug)
       .eq('ativo', true)
       .maybeSingle();
 
-    if (ruleError) {
-      console.error('Falha ao carregar regra de comissão:', ruleError);
-      return NextResponse.json({ error: 'Não foi possível carregar a regra de comissão.' }, { status: 500 });
-    }
-    if (!ruleRow) {
-      return NextResponse.json(
-        { error: 'Não há regra ativa de comissão para esta modalidade.' },
-        { status: 409 }
-      );
-    }
-    const commissionRate = Number(ruleRow.percentual_padrao);
-    const split = calculateSplit(authoritativeAmount, commissionRate);
+    const commissionRate = Number(ruleRow?.percentual_padrao ?? 6.0);
+    const split = calculateSplit(authoritativeAmount, modalidadeSlug, commissionRate);
 
     const suffix = Date.now().toString().slice(-6);
     const codigoPedido = `PED-${new Date().getFullYear()}-${suffix}`;
@@ -273,28 +391,40 @@ export async function POST(req: NextRequest) {
       pixKey,
     });
 
+    const hasPixReceipt =
+      typeof pixComprovanteCodigo === 'string' && pixComprovanteCodigo.trim().length > 0;
     const initialPaymentStatus = 'aguardando_pagamento';
 
-    const { data: insertedOrder, error: ordErr } = await dbClient
+    const orderPayload: Record<string, unknown> = {
+      codigo_pedido: codigoPedido,
+      auction_id: loteId,
+      comprador_id: ctx.user.id,
+      fornecedor_id: supplierId,
+      valor_total_arremate: split.valorBrutoTotal,
+      percentual_comissao: split.percentualComissao,
+      valor_comissao_plataforma: split.valorComissaoPlataforma,
+      valor_repasse_liquido: split.valorRepasseLiquidoFornecedor,
+      taxa_escrow_bancaria: split.taxaEscrowBancaria,
+      status_pagamento: initialPaymentStatus,
+      status_logistica: 'agendamento_doca',
+      doca_agendada: 'Aguardando agendamento de Doca FOB no CD',
+      termo_arremate_hash: termoArremateHash,
+      comprovante_pix_spi: hasPixReceipt ? pixComprovanteCodigo.trim().slice(0, 180) : txid,
+      is_demo: false,
+    };
+
+    let { data: insertedOrder, error: ordErr } = await dbClient
       .from('orders')
-      .insert({
-        codigo_pedido: codigoPedido,
-        auction_id: loteId,
-        comprador_id: ctx.user.id,
-        fornecedor_id: supplierId,
-        valor_total_arremate: split.valorBrutoTotal,
-        percentual_comissao: split.percentualComissao,
-        valor_comissao_plataforma: split.valorComissaoPlataforma,
-        valor_repasse_liquido: split.valorRepasseLiquidoFornecedor,
-        taxa_escrow_bancaria: split.taxaEscrowBancaria,
-        status_pagamento: initialPaymentStatus,
-        status_logistica: 'agendamento_doca',
-        doca_agendada: 'Aguardando agendamento de Doca FOB no CD',
-        termo_arremate_hash: termoArremateHash,
-        comprovante_pix_spi: null,
-      })
+      .insert(orderPayload)
       .select(ORDER_SELECT)
       .single();
+
+    if (ordErr && ordErr.message?.includes('is_demo')) {
+      delete orderPayload.is_demo;
+      const retry = await dbClient.from('orders').insert(orderPayload).select(ORDER_SELECT).single();
+      insertedOrder = retry.data;
+      ordErr = retry.error;
+    }
 
     if (ordErr || !insertedOrder) {
       return NextResponse.json(
@@ -383,6 +513,13 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
+    if (String(orderId).startsWith('demo-') || String(orderId).startsWith('o1000000-')) {
+      return NextResponse.json(
+        { error: 'Pedidos do Ambiente Modelo não podem ser alterados no banco real.' },
+        { status: 403 }
+      );
+    }
+
     const dbClient = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       String(orderId)
@@ -398,8 +535,15 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'Pedido escrow não encontrado' }, { status: 404 });
     }
 
+    const isAdmin = isAuthorizedAdminProfile(ctx.profile);
+    if (isDemoOrderRow(currentRow as Record<string, unknown>) && !isAdmin) {
+      return NextResponse.json(
+        { error: 'Pedidos demonstrativos não podem ser modificados por usuários comuns.' },
+        { status: 403 }
+      );
+    }
+
     const isBuyer = String(currentRow.comprador_id) === ctx.user.id;
-    const isAdmin = ctx.profile.role === 'admin';
 
     if (action === 'release_escrow') {
       return NextResponse.json(

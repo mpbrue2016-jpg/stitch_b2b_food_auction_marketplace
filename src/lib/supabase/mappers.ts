@@ -1,13 +1,24 @@
 import type {
+  ApiLogEntry,
   AuctionBid,
   AuctionLot,
+  BarcodeLookupLog,
+  BarcodeProviderId,
+  BarcodeProviderQuota,
   CommissionRule,
   EscrowOrder,
+  FiscalDocument,
+  FiscalDocumentType,
+  GtinCatalogProduct,
+  GtinDataOrigin,
+  GtinFormatType,
   HomeBanner,
   NegotiationProposal,
   ProductBatch,
   ProductCategory,
+  ProductSubcategory,
   ShelfLifeStatus,
+  SystemSetting,
 } from '@/lib/types';
 
 export interface DockAppointment {
@@ -49,9 +60,11 @@ export function mapDbAuctionToAuctionLot(row: Record<string, unknown>): AuctionL
   const totalUnidades = Math.max(1, Number(productRow.total_unidades ?? 1));
   const lanceAtual = Number(row.lance_atual ?? row.lance_inicial ?? 0);
   const unidadesPorEmbalagem = Math.max(1, Number(productRow.unidades_por_embalagem ?? 1));
+  const isDemo = Boolean(row.is_demo ?? productRow.is_demo ?? false);
 
   const produto: ProductBatch = {
     id: String(productRow.id || row.produto_id || ''),
+    fornecedorId: productRow.fornecedor_id ? String(productRow.fornecedor_id) : undefined,
     sku: String(productRow.sku || ''),
     titulo: String(productRow.titulo || 'Lote B2B'),
     descricao: String(productRow.descricao || ''),
@@ -59,7 +72,6 @@ export function mapDbAuctionToAuctionLot(row: Record<string, unknown>): AuctionL
     fabricante: String(productRow.fabricante || ''),
     origem: String(productRow.origem_cd || 'CD São Paulo - SP'),
     categoriaId: String(productRow.categoria_id || ''),
-    fornecedorId: String(productRow.fornecedor_id || ''),
     gtinEan: String(productRow.gtin_ean || ''),
     dun14: String(productRow.dun14 || ''),
     imagemUrl: String(productRow.imagem_url || '/images/banners/banner-atacado-pallets.jpg'),
@@ -76,6 +88,11 @@ export function mapDbAuctionToAuctionLot(row: Record<string, unknown>): AuctionL
     laudoSanitarioAnvisa: Boolean(productRow.laudo_sanitario_anvisa ?? true),
     statusFiscal: (productRow.status_fiscal as ProductBatch['statusFiscal']) || 'homologado',
     precoReferenciaMercado: Number(productRow.preco_referencia_mercado ?? 0),
+    peso: productRow.peso ? String(productRow.peso) : undefined,
+    ncm: productRow.ncm ? String(productRow.ncm) : undefined,
+    cest: productRow.cest ? String(productRow.cest) : undefined,
+    origemDadosGtin: productRow.origem_dados_gtin ? String(productRow.origem_dados_gtin) : undefined,
+    isDemo,
   };
 
   return {
@@ -95,6 +112,7 @@ export function mapDbAuctionToAuctionLot(row: Record<string, unknown>): AuctionL
     status: (row.status as AuctionLot['status']) || 'ativo',
     raioKm: Number(row.raio_km ?? 45),
     tipoFrete: (row.tipo_frete as AuctionLot['tipoFrete']) || 'FOB',
+    isDemo,
   };
 }
 
@@ -114,6 +132,7 @@ export function mapDbBidToAuctionBid(
     valorUnitario: Number(row.valor_unitario ?? 0),
     criadoEm: String(row.created_at || new Date().toISOString()),
     ehVencedor: Boolean(winnerId && winnerId === compradorId),
+    isDemo: Boolean(row.is_demo ?? false),
   };
 }
 
@@ -146,6 +165,7 @@ export function mapDbOrderToEscrowOrder(row: Record<string, unknown>): EscrowOrd
     termoArremateHash: row.termo_arremate_hash ? String(row.termo_arremate_hash) : undefined,
     comprovantePix: row.comprovante_pix_spi ? String(row.comprovante_pix_spi) : undefined,
     motivoDisputa: row.motivo_disputa ? String(row.motivo_disputa) : undefined,
+    isDemo: Boolean(row.is_demo ?? false),
   };
 }
 
@@ -172,6 +192,7 @@ export function mapDbProposalToNegotiationProposal(row: Record<string, unknown>)
       : undefined,
     mensagem: String(row.mensagem || ''),
     criadaEm: String(row.created_at || new Date().toISOString()),
+    isDemo: Boolean(row.is_demo ?? false),
   };
 }
 
@@ -217,12 +238,14 @@ export function mapDbBannerToHomeBanner(row: Record<string, unknown>): HomeBanne
     ativo: Boolean(row.ativo ?? true),
     intervaloSegundos: Number(row.intervalo_segundos ?? 6),
     criadoEm: String(row.created_at || new Date().toISOString()),
+    isDemo: Boolean(row.is_demo ?? false),
   };
 }
 
 export function mapDbCategoryToProductCategory(
   row: Record<string, unknown>,
-  totalLotes = 0
+  totalLotes = 0,
+  subcategorias?: ProductSubcategory[]
 ): ProductCategory {
   return {
     id: String(row.id),
@@ -230,5 +253,127 @@ export function mapDbCategoryToProductCategory(
     slug: String(row.slug || ''),
     icone: String(row.icone || 'category'),
     totalLotes,
+    subcategorias,
+  };
+}
+
+export function mapDbSubcategory(row: Record<string, unknown>): ProductSubcategory {
+  return {
+    id: String(row.id),
+    categoryId: String(row.category_id || ''),
+    nome: String(row.nome || ''),
+    slug: String(row.slug || ''),
+    icone: String(row.icone || 'category'),
+    descricao: row.descricao ? String(row.descricao) : undefined,
+  };
+}
+
+export function mapDbFiscalDocument(row: Record<string, unknown>): FiscalDocument {
+  return {
+    id: String(row.id),
+    orderId: String(row.order_id || ''),
+    tipoDocumento: (row.tipo_documento as FiscalDocumentType) || 'nfe',
+    chaveAcesso: String(row.chave_acesso || ''),
+    numeroNf: row.numero_nf !== null && row.numero_nf !== undefined ? Number(row.numero_nf) : undefined,
+    serie: row.serie ? String(row.serie) : undefined,
+    cnpjEmitente: row.cnpj_emitente ? String(row.cnpj_emitente) : undefined,
+    cnpjDestinatario: row.cnpj_destinatario ? String(row.cnpj_destinatario) : undefined,
+    valorTotal: row.valor_total !== null && row.valor_total !== undefined ? Number(row.valor_total) : undefined,
+    status: String(row.status || 'autorizada'),
+    xmlUrl: row.xml_url ? String(row.xml_url) : undefined,
+    danfeUrl: row.danfe_url ? String(row.danfe_url) : undefined,
+    protocoloAutorizacao: row.protocolo_autorizacao ? String(row.protocolo_autorizacao) : undefined,
+    motivoRejeicao: row.motivo_rejeicao ? String(row.motivo_rejeicao) : undefined,
+    criadoEm: String(row.created_at || new Date().toISOString()),
+    isDemo: Boolean(row.is_demo ?? false),
+  };
+}
+
+export function mapDbSystemSetting(row: Record<string, unknown>): SystemSetting {
+  const rawTipo = String(row.tipo || 'string');
+  const tipo: SystemSetting['tipo'] =
+    rawTipo === 'number' || rawTipo === 'boolean' ? rawTipo : 'string';
+  return {
+    id: String(row.id || row.chave),
+    chave: String(row.chave || ''),
+    valor: String(row.valor ?? ''),
+    descricao: String(row.descricao || ''),
+    tipo,
+    atualizadoEm: String(row.updated_at || new Date().toISOString()),
+  };
+}
+
+export function mapDbGtinCatalogProduct(row: Record<string, unknown>): GtinCatalogProduct {
+  return {
+    id: row.id ? String(row.id) : undefined,
+    gtin: String(row.gtin || ''),
+    gtinTipo: (row.gtin_tipo as GtinFormatType) || 'EAN-13',
+    nome: String(row.nome || ''),
+    marca: String(row.marca || ''),
+    descricao: String(row.descricao || ''),
+    categoria: String(row.categoria || ''),
+    imagemUrl: row.imagem_url ? String(row.imagem_url) : undefined,
+    peso: String(row.peso || ''),
+    embalagem: String(row.embalagem || ''),
+    ncm: String(row.ncm || ''),
+    cest: String(row.cest || ''),
+    origemDados: (row.origem_dados as GtinDataOrigin) || 'manual',
+    edicaoManual: Boolean(row.edicao_manual ?? false),
+    ultimaConsultaEm: String(row.ultima_consulta_em || row.updated_at || new Date().toISOString()),
+    atualizadoEm: row.updated_at ? String(row.updated_at) : undefined,
+  };
+}
+
+export function mapDbBarcodeQuota(
+  row: Record<string, unknown>,
+  tokenConfigurado: boolean
+): BarcodeProviderQuota {
+  return {
+    id: row.id ? String(row.id) : undefined,
+    provider: row.provider as BarcodeProviderId,
+    nomeExibicao: String(row.nome_exibicao || row.provider || ''),
+    prioridade: Number(row.prioridade ?? 1),
+    ativo: Boolean(row.ativo ?? true),
+    tokenConfigurado,
+    limiteDiario: Number(row.limite_diario ?? 100),
+    limiteMensal: Number(row.limite_mensal ?? 3000),
+    consumoDiario: Number(row.consumo_diario ?? 0),
+    consumoMensal: Number(row.consumo_mensal ?? 0),
+    dataReferenciaDiaria: String(row.data_referencia_diaria || ''),
+    mesReferenciaMensal: String(row.mes_referencia_mensal || ''),
+    ultimoStatusHttp:
+      row.ultimo_status_http !== null && row.ultimo_status_http !== undefined
+        ? Number(row.ultimo_status_http)
+        : null,
+    ultimoErro: row.ultimo_erro ? String(row.ultimo_erro) : null,
+    ultimaChamadaEm: row.ultima_chamada_em ? String(row.ultima_chamada_em) : null,
+  };
+}
+
+export function mapDbBarcodeLog(row: Record<string, unknown>): BarcodeLookupLog {
+  return {
+    id: String(row.id),
+    gtin: String(row.gtin || ''),
+    gtinTipo: row.gtin_tipo ? String(row.gtin_tipo) : undefined,
+    providerUtilizado: String(row.provider_utilizado || ''),
+    cacheHit: Boolean(row.cache_hit ?? false),
+    encontrado: Boolean(row.encontrado ?? false),
+    statusHttp: Number(row.status_http ?? 200),
+    tipoResultado: (row.tipo_resultado as BarcodeLookupLog['tipoResultado']) || 'sucesso_api',
+    mensagem: String(row.mensagem || ''),
+    latenciaMs: Number(row.latencia_ms ?? 0),
+    criadoEm: String(row.created_at || new Date().toISOString()),
+  };
+}
+
+export function mapDbApiLog(row: Record<string, unknown>): ApiLogEntry {
+  return {
+    id: String(row.id),
+    provider: String(row.provider || ''),
+    gtin: String(row.gtin || ''),
+    timestamp: String(row.timestamp || new Date().toISOString()),
+    statusCode: Number(row.status_code ?? 200),
+    latency: Number(row.latency ?? 0),
+    userId: row.user_id ? String(row.user_id) : null,
   };
 }

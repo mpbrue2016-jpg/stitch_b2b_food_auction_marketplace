@@ -1,11 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  buildSessionFallbackProfile,
   getAuthenticatedUserAndProfile,
   isSupabaseServerConfigured,
   mapDbProfileToUserProfile,
 } from '@/lib/supabase/server';
 import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin';
-import { buildAuditHash, isValidCnpjDigits } from '@/lib/security';
+import {
+  isAuthorizedAdminProfile,
+  isSoleAdminCpf,
+  isSoleAdminEmail,
+  SOLE_ADMIN_CPF_FORMATTED,
+} from '@/lib/auth-admin';
+import { buildAuditHash, isValidCnpjDigits, isValidCpfDigits } from '@/lib/security';
+import { formatCnpj, formatCpf } from '@/lib/format';
 
 export async function GET() {
   if (!isSupabaseServerConfigured) {
@@ -22,34 +30,86 @@ export async function GET() {
     }
 
     let profile = ctx.profile;
-    // Caso o trigger ainda não tenha criado o perfil, cria a partir dos metadados do Auth
-    if (!profile && isSupabaseAdminConfigured) {
-      const admin = createAdminSupabaseClient();
+    let profileSyncPending = false;
+
+    if (!ctx.hasDbProfile) {
+      const writer = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
       const meta = (ctx.user.user_metadata || {}) as Record<string, string | undefined>;
-      const safeRole = meta.role === 'fornecedor' ? 'fornecedor' : 'comprador';
-      const { data: inserted } = await admin
+      const isSoleAdminAccount = isSoleAdminEmail(ctx.user.email);
+      const safeRole = isSoleAdminAccount
+        ? 'admin'
+        : meta.role === 'fornecedor'
+        ? 'fornecedor'
+        : 'comprador';
+      const tipoPessoa = isSoleAdminAccount ? 'PF' : meta.tipo_pessoa === 'PF' ? 'PF' : 'PJ';
+      const metaCpf = meta.cpf && !isSoleAdminCpf(meta.cpf) ? meta.cpf : null;
+      const fallbackInsert: Record<string, unknown> = {
+        id: ctx.user.id,
+        email: ctx.user.email || `${ctx.user.id}@placeholder.local`,
+        role: safeRole,
+        tipo_pessoa: tipoPessoa,
+        perfil_comercial: isSoleAdminAccount ? 'admin' : meta.perfil_comercial || safeRole,
+        is_demo: false,
+        cpf: isSoleAdminAccount ? SOLE_ADMIN_CPF_FORMATTED : metaCpf,
+        cnpj: isSoleAdminAccount
+          ? null
+          : tipoPessoa === 'PF'
+          ? meta.cnpj || null
+          : meta.cnpj || `PEND-${ctx.user.id.slice(0, 12).toUpperCase()}`,
+        razao_social: isSoleAdminAccount
+          ? meta.razao_social || 'Administração Master Varejista Online'
+          : meta.razao_social || 'Empresa B2B',
+        nome_fantasia: isSoleAdminAccount
+          ? meta.nome_fantasia || 'Admin Master'
+          : meta.nome_fantasia || meta.razao_social || 'Empresa B2B',
+        telefone: meta.telefone || null,
+        cidade: meta.cidade || 'São Paulo',
+        uf: (meta.uf || 'SP').slice(0, 2).toUpperCase(),
+        limite_credito_escrow: safeRole === 'comprador' ? 50000 : 0,
+        status_aprovacao: 'aprovado',
+      };
+
+      let { data: inserted, error: upsertErr } = await writer
         .from('profiles')
-        .upsert(
-          {
-            id: ctx.user.id,
-            email: ctx.user.email || `${ctx.user.id}@placeholder.local`,
-            role: safeRole,
-            cnpj: meta.cnpj || `PEND-${ctx.user.id.slice(0, 12).toUpperCase()}`,
-            razao_social: meta.razao_social || 'Empresa B2B',
-            nome_fantasia: meta.nome_fantasia || meta.razao_social || 'Empresa B2B',
-            telefone: meta.telefone || null,
-            cidade: meta.cidade || 'São Paulo',
-            uf: (meta.uf || 'SP').slice(0, 2).toUpperCase(),
-            limite_credito_escrow: safeRole === 'comprador' ? 100000 : 0,
-            status_aprovacao: 'em_analise',
-          },
-          { onConflict: 'id' }
-        )
+        .upsert(fallbackInsert, { onConflict: 'id' })
         .select('*')
         .single();
 
+      if (upsertErr && (upsertErr.code === '42703' || upsertErr.code === '23502')) {
+        profileSyncPending = true;
+        delete fallbackInsert.tipo_pessoa;
+        delete fallbackInsert.perfil_comercial;
+        delete fallbackInsert.is_demo;
+        if (upsertErr.message?.toLowerCase().includes('cpf')) {
+          delete fallbackInsert.cpf;
+        }
+        if (!fallbackInsert.cnpj) {
+          fallbackInsert.cnpj = isSoleAdminAccount
+            ? 'ADMIN-11567025854'
+            : metaCpf || `PF-${ctx.user.id.slice(0, 12).toUpperCase()}`;
+        }
+        let retry = await writer
+          .from('profiles')
+          .upsert(fallbackInsert, { onConflict: 'id' })
+          .select('*')
+          .single();
+        if (retry.error && (retry.error.code === '42703' || retry.error.code === '23502') && 'cpf' in fallbackInsert) {
+          delete fallbackInsert.cpf;
+          retry = await writer
+            .from('profiles')
+            .upsert(fallbackInsert, { onConflict: 'id' })
+            .select('*')
+            .single();
+        }
+        inserted = retry.data;
+      } else if (upsertErr) {
+        profileSyncPending = true;
+      }
+
       if (inserted) {
-        profile = mapDbProfileToUserProfile(inserted as Record<string, unknown>);
+        profile = mapDbProfileToUserProfile(inserted as Record<string, unknown>, ctx.user.email);
+      } else if (!profile) {
+        profile = buildSessionFallbackProfile(ctx.user);
       }
     }
 
@@ -61,17 +121,22 @@ export async function GET() {
 
     const { data: notifications } = await ctx.supabase
       .from('notifications')
-      .select('id, titulo, mensagem, canal, lido, created_at')
+      .select('*')
       .eq('user_id', ctx.user.id)
       .order('created_at', { ascending: false })
-      .limit(15);
+      .limit(20);
+
+    const realNotifications = (notifications || []).filter(
+      (n) => !(n as Record<string, unknown>).is_demo
+    );
 
     return NextResponse.json({
       authenticated: true,
+      profileSyncPending,
       user: { id: ctx.user.id, email: ctx.user.email },
       profile,
       documents: docs || [],
-      notifications: notifications || [],
+      notifications: realNotifications,
     });
   } catch (err) {
     console.error('Erro ao carregar perfil autenticado:', err);
@@ -92,24 +157,20 @@ export async function PATCH(req: NextRequest) {
 
     const body = await req.json();
 
-    // Aprovação administrativa / alteração de limite escrow de outro usuário
     if (body.targetUserId && body.targetUserId !== ctx.user.id) {
-      if (ctx.profile.role !== 'admin') {
+      if (!isAuthorizedAdminProfile(ctx.profile)) {
         return NextResponse.json(
-          { error: 'Apenas administradores podem aprovar cadastros ou alterar limites.' },
+          { error: 'Apenas o Administrador Master autorizado pode aprovar cadastros ou alterar limites.' },
           { status: 403 }
         );
       }
-      if (!isSupabaseAdminConfigured) {
-        return NextResponse.json(
-          { error: 'SUPABASE_SERVICE_ROLE_KEY não configurada para operação administrativa.' },
-          { status: 503 }
-        );
-      }
 
-      const admin = createAdminSupabaseClient();
+      const dbAdmin = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
       const updates: Record<string, unknown> = {};
-      if (body.statusAprovacao && ['aprovado', 'em_analise', 'pendente'].includes(body.statusAprovacao)) {
+      if (
+        body.statusAprovacao &&
+        ['aprovado', 'em_analise', 'pendente'].includes(body.statusAprovacao)
+      ) {
         updates.status_aprovacao = body.statusAprovacao;
       }
       if (body.limiteCreditoEscrow !== undefined) {
@@ -127,7 +188,7 @@ export async function PATCH(req: NextRequest) {
         );
       }
 
-      const { data: updatedTarget, error } = await admin
+      const { data: updatedTarget, error } = await dbAdmin
         .from('profiles')
         .update(updates)
         .eq('id', body.targetUserId)
@@ -135,16 +196,27 @@ export async function PATCH(req: NextRequest) {
         .single();
 
       if (error || !updatedTarget) {
-        return NextResponse.json({ error: error?.message || 'Perfil não encontrado.' }, { status: 400 });
+        return NextResponse.json(
+          { error: error?.message || 'Perfil não encontrado.' },
+          { status: 400 }
+        );
       }
 
-      await admin.from('audit_worm_logs').insert({
-        tipo_evento: 'kyc_admin_decisao',
-        protocolo: `KYC-${String(updatedTarget.cnpj || body.targetUserId)}`,
-        payload_json: { targetUserId: body.targetUserId, updates, adminId: ctx.user.id },
-        merkle_root_hash: buildAuditHash(String(body.targetUserId), 'kyc_admin_decisao', updates),
-        responsavel_id: ctx.user.id,
-      });
+      try {
+        await dbAdmin.from('audit_worm_logs').insert({
+          tipo_evento: 'kyc_admin_decisao',
+          protocolo: `KYC-${String(updatedTarget.cnpj || updatedTarget.cpf || body.targetUserId)}`,
+          payload_json: { targetUserId: body.targetUserId, updates, adminId: ctx.user.id },
+          merkle_root_hash: buildAuditHash(
+            String(body.targetUserId),
+            'kyc_admin_decisao',
+            updates
+          ),
+          responsavel_id: ctx.user.id,
+        });
+      } catch {
+        // Auditoria best-effort
+      }
 
       return NextResponse.json({
         message: 'Perfil corporativo atualizado pelo compliance administrativo.',
@@ -152,7 +224,13 @@ export async function PATCH(req: NextRequest) {
       });
     }
 
-    // Atualização do próprio perfil (sem permitir alteração de role/limite/status)
+    if (ctx.profile.isDemo && !isAuthorizedAdminProfile(ctx.profile)) {
+      return NextResponse.json(
+        { error: 'Perfis de demonstração não podem ser alterados por usuários comuns.' },
+        { status: 403 }
+      );
+    }
+
     const allowedUpdates: Record<string, unknown> = {};
     if (typeof body.nomeFantasia === 'string' && body.nomeFantasia.trim().length >= 2) {
       allowedUpdates.nome_fantasia = body.nomeFantasia.trim().slice(0, 255);
@@ -173,10 +251,34 @@ export async function PATCH(req: NextRequest) {
       allowedUpdates.cep = body.cep.trim().slice(0, 10);
     }
     if (typeof body.cnpj === 'string' && body.cnpj.trim()) {
-      if (!isValidCnpjDigits(body.cnpj)) {
-        return NextResponse.json({ error: 'CNPJ com dígitos verificadores inválidos.' }, { status: 400 });
+      if (isAuthorizedAdminProfile(ctx.profile)) {
+        return NextResponse.json(
+          { error: 'O Administrador Master opera exclusivamente por CPF (sem CNPJ).' },
+          { status: 403 }
+        );
       }
-      allowedUpdates.cnpj = body.cnpj.trim();
+      if (!isValidCnpjDigits(body.cnpj)) {
+        return NextResponse.json(
+          { error: 'CNPJ com dígitos verificadores inválidos.' },
+          { status: 400 }
+        );
+      }
+      allowedUpdates.cnpj = formatCnpj(body.cnpj);
+    }
+    if (typeof body.cpf === 'string' && body.cpf.trim()) {
+      if (!isValidCpfDigits(body.cpf)) {
+        return NextResponse.json(
+          { error: 'CPF com dígitos verificadores inválidos.' },
+          { status: 400 }
+        );
+      }
+      if (isSoleAdminCpf(body.cpf) && !isSoleAdminEmail(ctx.profile.email)) {
+        return NextResponse.json(
+          { error: 'Este CPF é reservado exclusivamente ao Administrador Master autorizado.' },
+          { status: 403 }
+        );
+      }
+      allowedUpdates.cpf = formatCpf(body.cpf);
     }
 
     if (Object.keys(allowedUpdates).length === 0) {

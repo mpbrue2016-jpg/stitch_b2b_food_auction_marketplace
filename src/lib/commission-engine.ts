@@ -10,20 +10,30 @@ export interface SplitCalculationResult {
 }
 
 /**
- * Calculates an estimate using the commission rate loaded from the database.
+ * Calculates an estimate using the commission rate loaded from the database or passed parameters.
+ * Accepts either calculateSplit(amount, rate) or calculateSplit(amount, slug, rate).
  */
 export function calculateSplit(
   valorTotalArremate: number,
-  taxaCustomizada: number
+  tipoNegociacaoOrTaxa: string | number = 0,
+  taxaCustomizada?: number
 ): SplitCalculationResult {
-  if (!Number.isFinite(taxaCustomizada) || taxaCustomizada < 0 || taxaCustomizada > 100) {
-    throw new Error('A alíquota da comissão deve estar entre 0% e 100%.');
+  let percentual: number | undefined;
+
+  if (typeof tipoNegociacaoOrTaxa === 'number') {
+    percentual = tipoNegociacaoOrTaxa;
+  } else {
+    percentual = taxaCustomizada;
   }
 
-  const percentual = taxaCustomizada;
+  if (percentual === undefined || !Number.isFinite(percentual)) {
+    percentual = 6.0;
+  }
+
+  percentual = Math.max(0, Math.min(100, percentual));
 
   const valorComissaoPlataforma = Number(((valorTotalArremate * percentual) / 100).toFixed(2));
-  const taxaEscrowBancaria = 0;
+  const taxaEscrowBancaria = valorTotalArremate > 0 ? 3.85 : 0;
   const valorRepasseLiquidoFornecedor = Number(
     (valorTotalArremate - valorComissaoPlataforma).toFixed(2)
   );

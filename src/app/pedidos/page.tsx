@@ -1,13 +1,22 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/components/AuthProvider';
-import { EscrowOrder } from '@/lib/types';
+import { useEnvironment } from '@/components/EnvironmentProvider';
+import { DemoBadge, DidacticHint } from '@/components/DemoBadge';
+import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
+import { EscrowOrder, FiscalDocument, FiscalDocumentType } from '@/lib/types';
 
-export default function PedidosPage() {
-  const { user, loading: authLoading } = useAuth();
+function PedidosContent() {
+  const searchParams = useSearchParams();
+  const requestedOrderId = searchParams.get('orderId');
+  const handledDeepLinkRef = useRef<string | null>(null);
+  const { user, profile, loading: authLoading } = useAuth();
+  const { isDemoMode, sandbox, simulateScheduleDock, simulateConfirmDelivery } = useEnvironment();
   const [orders, setOrders] = useState<EscrowOrder[]>([]);
+  const [fiscalDocs, setFiscalDocs] = useState<FiscalDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [authRequired, setAuthRequired] = useState(false);
 
@@ -29,6 +38,16 @@ export default function PedidosPage() {
   const [disputeOrder, setDisputeOrder] = useState<EscrowOrder | null>(null);
   const [disputeReason, setDisputeReason] = useState('');
   const [disputeSubmitting, setDisputeSubmitting] = useState(false);
+
+  // Estado emissão / vinculação de NF-e / DANFE / MDF-e
+  const [fiscalTipo, setFiscalTipo] = useState<FiscalDocumentType>('nfe');
+  const [fiscalChave, setFiscalChave] = useState('');
+  const [fiscalNumero, setFiscalNumero] = useState('');
+  const [fiscalSerie, setFiscalSerie] = useState('1');
+  const [fiscalDanfeUrl, setFiscalDanfeUrl] = useState('');
+  const [fiscalSubmitting, setFiscalSubmitting] = useState(false);
+  const [fiscalFeedback, setFiscalFeedback] = useState<string | null>(null);
+
   const [statusFilter, setStatusFilter] = useState<
     | 'todos'
     | 'aguardando_pagamento'
@@ -40,21 +59,25 @@ export default function PedidosPage() {
 
   const loadOrders = useCallback(async () => {
     try {
-      const [ordersRes, docasRes] = await Promise.all([
-        fetch('/api/pedidos', { cache: 'no-store' }),
-        fetch('/api/docas', { cache: 'no-store' }),
+      const [ordersRes, docasRes, fiscalRes] = await Promise.all([
+        fetch('/api/pedidos?env=original', { cache: 'no-store' }),
+        fetch('/api/docas?env=original', { cache: 'no-store' }),
+        fetch('/api/fiscal?env=original', { cache: 'no-store' }),
       ]);
 
       if (ordersRes.status === 401) {
         setAuthRequired(true);
         setOrders([]);
+        setFiscalDocs([]);
         return;
       }
 
       const ordersData = ordersRes.ok ? await ordersRes.json() : null;
       const docasData = docasRes.ok ? await docasRes.json() : null;
+      const fiscalData = fiscalRes.ok ? await fiscalRes.json() : null;
       const baseOrders: EscrowOrder[] = Array.isArray(ordersData?.orders) ? ordersData.orders : [];
       const appointments = Array.isArray(docasData?.appointments) ? docasData.appointments : [];
+      setFiscalDocs(Array.isArray(fiscalData?.documents) ? fiscalData.documents : []);
 
       setAuthRequired(false);
       setOrders(
@@ -82,15 +105,30 @@ export default function PedidosPage() {
   }, []);
 
   useEffect(() => {
+    if (isDemoMode) {
+      setAuthRequired(false);
+      setLoading(false);
+      setOrders(sandbox.simulatedOrders);
+      fetch('/api/fiscal?env=modelo', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (Array.isArray(data?.documents)) setFiscalDocs(data.documents);
+        })
+        .catch(() => {});
+      return;
+    }
+
     if (authLoading) return;
     if (!user) {
       setAuthRequired(true);
       setLoading(false);
       setOrders([]);
+      setFiscalDocs([]);
       return;
     }
+    setLoading(true);
     void loadOrders();
-  }, [user, authLoading, loadOrders]);
+  }, [isDemoMode, sandbox.simulatedOrders, user, authLoading, loadOrders]);
 
   const handleAgendarDoca = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,6 +136,26 @@ export default function PedidosPage() {
 
     setDocaError(null);
     setDocaSubmitting(true);
+
+    if (isDemoMode || selectedOrderForDoca.isDemo) {
+      const apt = simulateScheduleDock({
+        pedidoId: selectedOrderForDoca.codigoPedido,
+        janelaHoraria: selectedSlot,
+        placaVeiculo: placaCaminhao,
+        motoristaNome: nomeMotorista,
+        dataAgendada: selectedDate,
+        docaNumero: selectedDoca,
+      });
+      setPasseHash(apt.passeEntradaHash);
+      setDocaSubmitting(false);
+      setDocaSuccess(true);
+      setTimeout(() => {
+        setDocaSuccess(false);
+        setPasseHash(null);
+        setSelectedOrderForDoca(null);
+      }, 2400);
+      return;
+    }
 
     try {
       const res = await fetch('/api/docas', {
@@ -150,6 +208,16 @@ export default function PedidosPage() {
   const handleConfirmDelivery = async (order: EscrowOrder) => {
     setReleasingOrderId(order.id);
     setOrderNotice(null);
+
+    if (isDemoMode || order.isDemo) {
+      simulateConfirmDelivery(order.id);
+      setOrderNotice(
+        `SIMULAÇÃO — AMBIENTE MODELO: Recebimento FOB simulado para ${order.codigoPedido}. Nenhuma liquidação real foi executada.`
+      );
+      setReleasingOrderId(null);
+      return;
+    }
+
     try {
       const res = await fetch('/api/pedidos', {
         method: 'PATCH',
@@ -175,6 +243,27 @@ export default function PedidosPage() {
   const handleOpenDispute = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!disputeOrder || disputeReason.trim().length < 5) return;
+
+    if (isDemoMode || disputeOrder.isDemo) {
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === disputeOrder.id
+            ? {
+                ...o,
+                statusPagamento: 'em_disputa',
+                motivoDisputa: `[SIMULAÇÃO] ${disputeReason.trim()}`,
+              }
+            : o
+        )
+      );
+      setOrderNotice(
+        `SIMULAÇÃO — AMBIENTE MODELO: Mediação registrada localmente para ${disputeOrder.codigoPedido}.`
+      );
+      setDisputeOrder(null);
+      setDisputeReason('');
+      return;
+    }
+
     setDisputeSubmitting(true);
     try {
       const res = await fetch('/api/pedidos', {
@@ -204,9 +293,86 @@ export default function PedidosPage() {
     }
   };
 
-  const filteredOrders = orders.filter((o) =>
+  const handleAttachFiscalDoc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrderForTermo) return;
+    setFiscalFeedback(null);
+
+    const cleanKey = fiscalChave.replace(/\D/g, '');
+    if (!/^\d{44}$/.test(cleanKey)) {
+      setFiscalFeedback('A Chave de Acesso SEFAZ deve ter exatamente 44 dígitos numéricos.');
+      return;
+    }
+
+    if (isDemoMode || selectedOrderForTermo.isDemo) {
+      const simDoc: FiscalDocument = {
+        id: `demo-fiscal-${Date.now()}`,
+        orderId: selectedOrderForTermo.id,
+        tipoDocumento: fiscalTipo,
+        chaveAcesso: cleanKey,
+        numeroNf: fiscalNumero ? Number(fiscalNumero) : 42999,
+        serie: fiscalSerie || '1',
+        status: 'autorizada_sefaz_modelo',
+        protocoloAutorizacao: `13526${Date.now().toString().slice(-10)}`,
+        criadoEm: new Date().toISOString(),
+        isDemo: true,
+      };
+      setFiscalDocs((prev) => [simDoc, ...prev]);
+      setFiscalFeedback('SIMULAÇÃO — AMBIENTE MODELO: Documento fiscal demonstrativo anexado localmente.');
+      setFiscalChave('');
+      setFiscalNumero('');
+      setFiscalDanfeUrl('');
+      return;
+    }
+
+    setFiscalSubmitting(true);
+    try {
+      const res = await fetch('/api/fiscal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: selectedOrderForTermo.id,
+          tipoDocumento: fiscalTipo,
+          chaveAcesso: cleanKey,
+          numeroNf: fiscalNumero ? Number(fiscalNumero) : undefined,
+          serie: fiscalSerie || '1',
+          danfeUrl: fiscalDanfeUrl.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.document) {
+        setFiscalDocs((prev) => [data.document, ...prev]);
+        setFiscalFeedback(data.message || 'Documento fiscal registrado no Supabase.');
+        setFiscalChave('');
+        setFiscalNumero('');
+        setFiscalDanfeUrl('');
+      } else {
+        setFiscalFeedback(data?.error || 'Não foi possível registrar o documento fiscal.');
+      }
+    } catch {
+      setFiscalFeedback('Erro de comunicação ao registrar documento fiscal.');
+    } finally {
+      setFiscalSubmitting(false);
+    }
+  };
+
+  const visibleOrders = isDemoMode ? sandbox.simulatedOrders : orders;
+  const filteredOrders = visibleOrders.filter((o) =>
     statusFilter === 'todos' ? true : o.statusPagamento === statusFilter
   );
+
+  useEffect(() => {
+    if (!requestedOrderId || loading) return;
+    if (handledDeepLinkRef.current === requestedOrderId) return;
+    const matched = visibleOrders.find(
+      (o) => o.id === requestedOrderId || o.codigoPedido === requestedOrderId
+    );
+    if (matched) {
+      handledDeepLinkRef.current = requestedOrderId;
+      setFiscalFeedback(null);
+      setSelectedOrderForTermo(matched);
+    }
+  }, [requestedOrderId, loading, visibleOrders]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -219,6 +385,11 @@ export default function PedidosPage() {
         </nav>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
+            {isDemoMode && (
+              <div className="mb-1 flex items-center gap-2 flex-wrap">
+                <DemoBadge compact />
+              </div>
+            )}
             <h1 className="text-2xl sm:text-3xl font-extrabold text-on-surface">
               Histórico de Pedidos &amp; Retiradas FOB
             </h1>
@@ -235,6 +406,13 @@ export default function PedidosPage() {
           </Link>
         </div>
       </div>
+
+      {isDemoMode && (
+        <DidacticHint
+          title="Pedidos, Docas FOB & Custódia Escrow (Modelo)"
+          text="Simule o agendamento de doca no Centro de Distribuição e a confirmação de entrega para visualizar como a plataforma protege comprador e fornecedor até a conferência cega."
+        />
+      )}
 
       {orderNotice && (
         <div className="p-3.5 bg-secondary-container/30 border border-secondary text-secondary font-bold text-xs rounded-xl flex items-center justify-between gap-2">
@@ -263,8 +441,8 @@ export default function PedidosPage() {
         ).map((tab) => {
           const count =
             tab.id === 'todos'
-              ? orders.length
-              : orders.filter((o) => o.statusPagamento === tab.id).length;
+              ? visibleOrders.length
+              : visibleOrders.filter((o) => o.statusPagamento === tab.id).length;
           const active = statusFilter === tab.id;
           return (
             <button
@@ -327,9 +505,12 @@ export default function PedidosPage() {
               {/* Header */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-surface-container pb-3">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-on-surface-variant">
-                    {order.codigoPedido} • Arrematado em {new Date(order.criadoEm).toLocaleDateString('pt-BR')}
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                    {(isDemoMode || order.isDemo) && <DemoBadge compact />}
+                    <span className="text-[10px] uppercase font-bold text-on-surface-variant">
+                      {order.codigoPedido} • Arrematado em {new Date(order.criadoEm).toLocaleDateString('pt-BR')}
+                    </span>
+                  </div>
                   <h3 className="font-extrabold text-base text-on-surface">
                     <Link href={`/leiloes/${order.loteId}`} className="hover:text-primary transition-colors">
                       {order.tituloLote}
@@ -474,11 +655,19 @@ export default function PedidosPage() {
 
                   <button
                     type="button"
-                    onClick={() => setSelectedOrderForTermo(order)}
+                    onClick={() => {
+                      setFiscalFeedback(null);
+                      setSelectedOrderForTermo(order);
+                    }}
                     className="px-3.5 py-2 bg-white hover:bg-surface-container text-on-surface border border-outline-variant/40 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5"
                   >
                     <span className="material-symbols-outlined text-[16px] text-primary">description</span>
-                    <span>Ver Termo / DANFE</span>
+                    <span>
+                      Ver Termo / DANFE
+                      {fiscalDocs.some((d) => d.orderId === order.id)
+                        ? ` (${fiscalDocs.filter((d) => d.orderId === order.id).length})`
+                        : ''}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -635,13 +824,13 @@ export default function PedidosPage() {
       {/* Modal do Termo de Arremate / Dossiê Fiscal DANFE */}
       {selectedOrderForTermo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-surface-container-lowest rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-outline-variant/30 space-y-4">
+          <div className="bg-surface-container-lowest rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-outline-variant/30 space-y-4">
             <div className="flex items-center justify-between border-b border-surface-container pb-3">
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-primary text-[24px]">verified</span>
                 <div>
                   <h3 className="font-extrabold text-base text-on-surface">
-                    Termo de Arremate &amp; Dossiê Escrow WORM
+                    Termo de Arremate &amp; Dossiê Fiscal NF-e / WORM
                   </h3>
                   <p className="text-xs text-on-surface-variant font-mono">
                     Protocolo {selectedOrderForTermo.codigoPedido}
@@ -717,6 +906,135 @@ export default function PedidosPage() {
                     {selectedOrderForTermo.motivoDisputa}
                   </p>
                 </div>
+              )}
+            </div>
+
+            {/* Documentos Fiscais SEFAZ (NF-e / DANFE / MDF-e) vinculados */}
+            <div className="space-y-2.5 text-xs bg-surface-container-low p-4 rounded-xl border border-surface-container">
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-on-surface uppercase flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-primary text-[18px]">receipt_long</span>
+                  Documentos Fiscais Vinculados (SEFAZ)
+                </span>
+                <span className="text-[10px] font-bold text-secondary">
+                  {fiscalDocs.filter((d) => d.orderId === selectedOrderForTermo.id).length} anexo(s)
+                </span>
+              </div>
+
+              {fiscalDocs.filter((d) => d.orderId === selectedOrderForTermo.id).length === 0 ? (
+                <p className="text-on-surface-variant text-[11px]">
+                  Nenhuma NF-e / DANFE / MDF-e vinculada a este pedido ainda.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {fiscalDocs
+                    .filter((d) => d.orderId === selectedOrderForTermo.id)
+                    .map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="p-2.5 bg-white rounded-lg border border-outline-variant/30 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold uppercase text-primary">
+                            {doc.tipoDocumento.toUpperCase()}
+                            {doc.numeroNf ? ` Nº ${doc.numeroNf}` : ''}
+                            {doc.serie ? ` / Série ${doc.serie}` : ''}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed font-bold text-[10px] uppercase">
+                            {doc.status}
+                          </span>
+                        </div>
+                        <div className="font-mono text-[10px] text-on-surface-variant break-all">
+                          Chave SEFAZ: {doc.chaveAcesso}
+                        </div>
+                        {doc.protocoloAutorizacao && (
+                          <div className="font-mono text-[10px] text-on-surface-variant">
+                            Protocolo: {doc.protocoloAutorizacao}
+                          </div>
+                        )}
+                        {doc.danfeUrl && doc.danfeUrl.startsWith('https://') && (
+                          <a
+                            href={doc.danfeUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline"
+                          >
+                            <span className="material-symbols-outlined text-[14px]">open_in_new</span>
+                            <span>Abrir DANFE / XML</span>
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              )}
+
+              {(isDemoMode ||
+                selectedOrderForTermo.fornecedorId === user?.id ||
+                isAuthorizedAdminProfile(profile)) && (
+                <form
+                  onSubmit={handleAttachFiscalDoc}
+                  className="pt-3 mt-2 border-t border-surface-container space-y-2.5"
+                >
+                  <span className="block font-bold text-on-surface text-[11px] uppercase">
+                    Vincular Nova NF-e / DANFE / MDF-e ao Pedido
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <select
+                      value={fiscalTipo}
+                      onChange={(e) => setFiscalTipo(e.target.value as FiscalDocumentType)}
+                      className="bg-white px-2.5 py-2 rounded-lg border border-outline-variant/40 text-xs font-bold"
+                    >
+                      <option value="nfe">NF-e</option>
+                      <option value="danfe">DANFE</option>
+                      <option value="mdf">MDF-e</option>
+                      <option value="cte">CT-e</option>
+                    </select>
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder="Nº NF (Ex: 42100)"
+                      value={fiscalNumero}
+                      onChange={(e) => setFiscalNumero(e.target.value)}
+                      className="bg-white px-2.5 py-2 rounded-lg border border-outline-variant/40 text-xs"
+                    />
+                    <input
+                      type="text"
+                      maxLength={10}
+                      placeholder="Série (Ex: 1)"
+                      value={fiscalSerie}
+                      onChange={(e) => setFiscalSerie(e.target.value)}
+                      className="bg-white px-2.5 py-2 rounded-lg border border-outline-variant/40 text-xs"
+                    />
+                    <input
+                      type="url"
+                      placeholder="URL DANFE HTTPS (opcional)"
+                      value={fiscalDanfeUrl}
+                      onChange={(e) => setFiscalDanfeUrl(e.target.value)}
+                      className="bg-white px-2.5 py-2 rounded-lg border border-outline-variant/40 text-xs"
+                    />
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      required
+                      maxLength={44}
+                      placeholder="Chave de Acesso SEFAZ (44 dígitos numéricos)"
+                      value={fiscalChave}
+                      onChange={(e) => setFiscalChave(e.target.value.replace(/\D/g, '').slice(0, 44))}
+                      className="flex-1 bg-white px-3 py-2 rounded-lg border border-outline-variant/40 text-xs font-mono"
+                    />
+                    <button
+                      type="submit"
+                      disabled={fiscalSubmitting}
+                      className="px-4 py-2 bg-secondary hover:bg-secondary-container text-white hover:text-on-secondary-container font-bold rounded-lg text-xs shrink-0 disabled:opacity-50"
+                    >
+                      {fiscalSubmitting ? 'Registrando...' : '+ Anexar Documento'}
+                    </button>
+                  </div>
+                  {fiscalFeedback && (
+                    <p className="text-[11px] font-bold text-primary">{fiscalFeedback}</p>
+                  )}
+                </form>
               )}
             </div>
 
@@ -802,5 +1120,22 @@ export default function PedidosPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function PedidosPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 text-center">
+          <div className="w-8 h-8 rounded-full border-4 border-primary/20 border-t-primary animate-spin mx-auto mb-3" />
+          <p className="text-xs font-bold text-on-surface-variant">
+            Carregando Histórico de Pedidos &amp; Dossiê Fiscal...
+          </p>
+        </div>
+      }
+    >
+      <PedidosContent />
+    </Suspense>
   );
 }

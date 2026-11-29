@@ -1,8 +1,17 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { isAuthorizedAdminProfile, isSoleAdminEmail, SOLE_ADMIN_CPF_FORMATTED } from '@/lib/auth-admin';
 import { isConfiguredSupabaseEnv } from '@/lib/supabase/config';
 
-const PROTECTED_PREFIXES = ['/painel', '/checkout', '/pedidos', '/produtos/novo'];
+const STRICT_ADMIN_PREFIXES = ['/painel/admin'];
+const DEMO_EXPLORABLE_PREFIXES = [
+  '/painel/comprador',
+  '/painel/fornecedor',
+  '/painel/comissoes',
+  '/checkout',
+  '/pedidos',
+  '/produtos/novo',
+];
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({
@@ -14,11 +23,16 @@ export async function middleware(request: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const pathname = request.nextUrl.pathname;
-  const isProtected = PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+  const envParam = request.nextUrl.searchParams.get('env');
+
+  const isStrictAdmin = STRICT_ADMIN_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+  const isDemoExplorable = DEMO_EXPLORABLE_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+  const isProtected = isStrictAdmin || isDemoExplorable;
 
   if (!isConfiguredSupabaseEnv(supabaseUrl, supabaseAnonKey)) {
-    if (isProtected) {
+    if (isStrictAdmin || (isDemoExplorable && envParam === 'original')) {
       const loginUrl = new URL('/login', request.url);
+      if (isStrictAdmin) loginUrl.searchParams.set('tab', 'admin');
       loginUrl.searchParams.set('redirect', pathname);
       return NextResponse.redirect(loginUrl);
     }
@@ -44,12 +58,18 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  let user: { id: string } | null = null;
+  let user: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null = null;
   try {
     const {
       data: { user: authUser },
     } = await supabase.auth.getUser();
-    user = authUser ? { id: authUser.id } : null;
+    user = authUser
+      ? {
+          id: authUser.id,
+          email: authUser.email,
+          user_metadata: (authUser.user_metadata || {}) as Record<string, unknown>,
+        }
+      : null;
   } catch {
     user = null;
   }
@@ -59,30 +79,87 @@ export async function middleware(request: NextRequest) {
   }
 
   if (!user) {
+    // Visitante pode explorar fluxos em Ambiente Modelo sem login, exceto Painel Admin Master
+    // ou quando exigir explicitamente ?env=original
+    if (isDemoExplorable && envParam !== 'original') {
+      return response;
+    }
     const loginUrl = new URL('/login', request.url);
+    if (isStrictAdmin) {
+      loginUrl.searchParams.set('tab', 'admin');
+    }
     loginUrl.searchParams.set('redirect', pathname + request.nextUrl.search);
     return NextResponse.redirect(loginUrl);
   }
 
   let role = 'comprador';
   try {
-    const { data: profile } = await supabase
+    let profileRes = await supabase
       .from('profiles')
-      .select('role, status_aprovacao')
+      .select('role, status_aprovacao, email, cpf, is_demo')
       .eq('id', user.id)
       .maybeSingle();
+
+    if (profileRes.error && profileRes.error.code === '42703') {
+      const legacyRes = await supabase
+        .from('profiles')
+        .select('role, status_aprovacao, email')
+        .eq('id', user.id)
+        .maybeSingle();
+      profileRes = {
+        ...legacyRes,
+        data: legacyRes.data
+          ? {
+              ...legacyRes.data,
+              cpf: null,
+              is_demo: false,
+            }
+          : null,
+      } as typeof profileRes;
+    }
+
+    const profile = profileRes.data;
     if (profile?.role) {
-      role = String(profile.role);
+      const rawRole = String(profile.role);
+      if (rawRole === 'admin') {
+        const effectiveEmail = String(profile.email || user.email || '');
+        const effectiveCpf = profile.cpf
+          ? String(profile.cpf)
+          : isSoleAdminEmail(effectiveEmail)
+          ? SOLE_ADMIN_CPF_FORMATTED
+          : null;
+        role = isAuthorizedAdminProfile({
+          role: rawRole,
+          email: effectiveEmail,
+          cpf: effectiveCpf,
+          is_demo: Boolean(profile.is_demo),
+        })
+          ? 'admin'
+          : 'comprador';
+      } else {
+        role = rawRole;
+      }
+    } else if (!profile && isSoleAdminEmail(user.email)) {
+      role = 'admin';
+    } else if (!profile && user.user_metadata?.role === 'fornecedor') {
+      role = 'fornecedor';
     }
   } catch {
-    role = 'comprador';
+    role = isSoleAdminEmail(user.email) ? 'admin' : 'comprador';
   }
 
-  // RBAC de rotas operacionais
-  if (
-    (pathname.startsWith('/painel/admin') || pathname.startsWith('/painel/comissoes')) &&
-    role !== 'admin'
-  ) {
+  // Painel Admin Master é sempre restrito à role admin
+  if (isStrictAdmin && role !== 'admin') {
+    const target = role === 'fornecedor' ? '/painel/fornecedor' : '/painel/comprador';
+    return NextResponse.redirect(new URL(target, request.url));
+  }
+
+  // Se o usuário logado pediu explícito ?env=modelo nas telas exploráveis, permite visualização didática
+  if (envParam === 'modelo' && isDemoExplorable) {
+    return response;
+  }
+
+  if (pathname.startsWith('/painel/comissoes') && role !== 'admin' && envParam !== 'modelo') {
     const target = role === 'fornecedor' ? '/painel/fornecedor' : '/painel/comprador';
     return NextResponse.redirect(new URL(target, request.url));
   }
