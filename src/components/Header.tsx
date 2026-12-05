@@ -212,7 +212,7 @@ export const Header: React.FC = () => {
                 </Link>
                 {unreadNotifCount > 0 && (
                   <Link
-                    href={panelHref}
+                    href="/notificacoes"
                     className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold text-tertiary"
                     title="Notificações não lidas"
                   >
@@ -220,6 +220,12 @@ export const Header: React.FC = () => {
                     <span>{unreadNotifCount}</span>
                   </Link>
                 )}
+                <Link
+                  href="/perfil"
+                  className="hidden md:inline hover:text-primary font-semibold transition-colors"
+                >
+                  Perfil
+                </Link>
                 <button
                   type="button"
                   onClick={handleSignOut}

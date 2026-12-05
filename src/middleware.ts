@@ -10,7 +10,10 @@ const DEMO_EXPLORABLE_PREFIXES = [
   '/painel/comissoes',
   '/checkout',
   '/pedidos',
-  '/produtos/novo',
+  '/produtos',
+  '/perfil',
+  '/notificacoes',
+  '/carteira',
 ];
 
 export async function middleware(request: NextRequest) {
@@ -163,7 +166,7 @@ export async function middleware(request: NextRequest) {
   }
 
   if (
-    (pathname.startsWith('/painel/fornecedor') || pathname.startsWith('/produtos/novo')) &&
+    (pathname.startsWith('/painel/fornecedor') || pathname.startsWith('/produtos')) &&
     role !== 'fornecedor' &&
     role !== 'admin'
   ) {

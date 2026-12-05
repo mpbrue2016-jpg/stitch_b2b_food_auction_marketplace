@@ -81,6 +81,7 @@ export default function CadastroPage() {
   const [situacaoReceita, setSituacaoReceita] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
+  const [aceitouTermos, setAceitouTermos] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [approvedModal, setApprovedModal] = useState(false);
   const [needsEmailConfirm, setNeedsEmailConfirm] = useState(false);
@@ -152,6 +153,11 @@ export default function CadastroPage() {
       return;
     }
 
+    if (!aceitouTermos) {
+      setSubmitError('É obrigatório ler e aceitar os Termos de Uso e a Política de Privacidade.');
+      return;
+    }
+
     if (!isSupabaseConfigured) {
       setSubmitError(
         'Ambiente Supabase não configurado. Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY.'
@@ -178,6 +184,7 @@ export default function CadastroPage() {
           telefone,
           cidade,
           uf,
+          aceitouTermos,
         }),
       });
 
@@ -612,6 +619,29 @@ export default function CadastroPage() {
               </div>
             </div>
           )}
+
+          <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30">
+            <label className="flex items-start gap-2.5 cursor-pointer text-xs text-on-surface">
+              <input
+                type="checkbox"
+                checked={aceitouTermos}
+                onChange={(e) => setAceitouTermos(e.target.checked)}
+                className="mt-0.5 rounded border-outline-variant text-primary focus:ring-primary"
+                required
+              />
+              <span>
+                Li e aceito os{' '}
+                <Link href="/termos-de-uso" target="_blank" className="font-bold text-primary hover:underline">
+                  Termos de Uso
+                </Link>{' '}
+                e a{' '}
+                <Link href="/politica-de-privacidade" target="_blank" className="font-bold text-primary hover:underline">
+                  Política de Privacidade (LGPD)
+                </Link>{' '}
+                do Varejista Online.
+              </span>
+            </label>
+          </div>
 
           {submitError && (
             <div className="p-3 bg-error-container text-on-error-container rounded-xl text-xs font-bold">

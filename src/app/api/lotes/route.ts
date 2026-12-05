@@ -477,6 +477,24 @@ export async function POST(req: NextRequest) {
     }
 
     const dbClient = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
+
+    let minValidityDays = 15;
+    if (!isDemoRecord) {
+      try {
+        const { data: minDaysRow } = await dbClient
+          .from('system_settings')
+          .select('valor')
+          .eq('chave', 'validade_minima_lote_dias')
+          .maybeSingle();
+        const parsedDays = Number(minDaysRow?.valor);
+        if (Number.isFinite(parsedDays) && parsedDays >= 1 && parsedDays <= 365) {
+          minValidityDays = Math.round(parsedDays);
+        }
+      } catch {
+        // fallback padrão 15 dias
+      }
+    }
+
     const catRow = await resolveCategoryRow(dbClient, categoriaId);
     if (!catRow) {
       return NextResponse.json(
@@ -493,6 +511,14 @@ export async function POST(req: NextRequest) {
     );
     const validadeIso = validadeDate.toISOString().split('T')[0];
     const diasRestantes = computeDaysUntilValidity(validadeIso);
+    if (!isDemoRecord && dataValidade && diasRestantes < minValidityDays) {
+      return NextResponse.json(
+        {
+          error: `A validade mínima exigida pela política da plataforma é de ${minValidityDays} dias a partir de hoje.`,
+        },
+        { status: 400 }
+      );
+    }
     const statusShelfLife = computeShelfLifeStatus(diasRestantes);
 
     const rawImg = isValidLotImageUrl(imagemUrl)
@@ -731,6 +757,187 @@ export async function PATCH(req: NextRequest) {
         updates.status = 'ativo';
       }
       eventLabel = `Prazo do pregão prorrogado em +${hours} horas.`;
+    } else if (action === 'update_lot') {
+      const productUpdates: Record<string, unknown> = {};
+      const hasBids = Number(existingAuction.total_lances ?? 0) > 0;
+
+      if (typeof body.titulo === 'string' && body.titulo.trim().length >= 3) {
+        productUpdates.titulo = body.titulo.trim().slice(0, 255);
+      }
+      if (typeof body.descricao === 'string') {
+        productUpdates.descricao = body.descricao.trim().slice(0, 2000);
+      }
+      if (typeof body.marca === 'string' && body.marca.trim().length >= 2) {
+        productUpdates.marca = body.marca.trim().slice(0, 140);
+      }
+      if (typeof body.fabricante === 'string' && body.fabricante.trim().length >= 2) {
+        productUpdates.fabricante = body.fabricante.trim().slice(0, 140);
+      }
+      if (typeof body.origem === 'string' && body.origem.trim()) {
+        productUpdates.origem_cd = body.origem.trim().slice(0, 140);
+      }
+      if (typeof body.embalagem === 'string' && body.embalagem.trim()) {
+        productUpdates.embalagem = body.embalagem.trim().slice(0, 160);
+      }
+      if (typeof body.peso === 'string') {
+        productUpdates.peso = body.peso.trim().slice(0, 60) || null;
+      }
+      if (body.ncm !== undefined) {
+        productUpdates.ncm = body.ncm ? sanitizeNcm(body.ncm) || null : null;
+      }
+      if (body.cest !== undefined) {
+        productUpdates.cest = body.cest ? sanitizeCest(body.cest) || null : null;
+      }
+
+      const nextUnits =
+        body.unidadesPorEmbalagem !== undefined
+          ? Number(body.unidadesPorEmbalagem)
+          : Number(product.unidades_por_embalagem ?? 1);
+      const nextBoxes =
+        body.totalCaixas !== undefined
+          ? Number(body.totalCaixas)
+          : Number(product.total_caixas ?? 1);
+      const nextPaletes =
+        body.paletes !== undefined ? Number(body.paletes) : Number(product.paletes_pbr ?? 1);
+
+      if (
+        !Number.isFinite(nextUnits) ||
+        nextUnits < 1 ||
+        !Number.isFinite(nextBoxes) ||
+        nextBoxes < 1 ||
+        !Number.isFinite(nextPaletes) ||
+        nextPaletes < 1
+      ) {
+        return NextResponse.json(
+          { error: 'Unidades, caixas e paletes devem ser maiores ou iguais a 1.' },
+          { status: 400 }
+        );
+      }
+      if (body.unidadesPorEmbalagem !== undefined || body.totalCaixas !== undefined) {
+        productUpdates.unidades_por_embalagem = Math.round(nextUnits);
+        productUpdates.total_caixas = Math.round(nextBoxes);
+        productUpdates.total_unidades = Math.round(nextUnits) * Math.round(nextBoxes);
+      }
+      if (body.paletes !== undefined) {
+        productUpdates.paletes_pbr = Math.round(nextPaletes);
+      }
+
+      if (typeof body.dataValidade === 'string' && body.dataValidade.trim()) {
+        const valDate = new Date(body.dataValidade);
+        if (Number.isNaN(valDate.getTime())) {
+          return NextResponse.json({ error: 'Data de validade inválida.' }, { status: 400 });
+        }
+        const valIso = valDate.toISOString().split('T')[0];
+        const dias = computeDaysUntilValidity(valIso);
+        let minDays = 15;
+        if (!isDemo) {
+          try {
+            const { data: minRow } = await dbClient
+              .from('system_settings')
+              .select('valor')
+              .eq('chave', 'validade_minima_lote_dias')
+              .maybeSingle();
+            const parsed = Number(minRow?.valor);
+            if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 365) minDays = Math.round(parsed);
+          } catch {
+            // fallback 15
+          }
+        }
+        if (!isDemo && dias < minDays) {
+          return NextResponse.json(
+            { error: `Validade mínima exigida pela plataforma é de ${minDays} dias.` },
+            { status: 400 }
+          );
+        }
+        productUpdates.data_validade = valIso;
+        productUpdates.status_shelf_life = computeShelfLifeStatus(dias);
+      }
+
+      if (isValidLotImageUrl(body.imagemUrl)) {
+        productUpdates.imagem_url = await persistLotImageToStorage(body.imagemUrl.trim(), ctx.user.id);
+      }
+
+      if (body.lanceInicial !== undefined) {
+        const nextBaseBid = Number(body.lanceInicial);
+        if (!Number.isFinite(nextBaseBid) || nextBaseBid < 100) {
+          return NextResponse.json(
+            { error: 'O lance inicial deve ser de no mínimo R$ 100,00.' },
+            { status: 400 }
+          );
+        }
+        if (hasBids && nextBaseBid !== Number(existingAuction.lance_inicial)) {
+          return NextResponse.json(
+            { error: 'Não é permitido alterar o lance inicial após o pregão já ter recebido lances.' },
+            { status: 409 }
+          );
+        }
+        if (!hasBids) {
+          updates.lance_inicial = nextBaseBid;
+          updates.lance_atual = nextBaseBid;
+        }
+      }
+
+      if (body.incrementoMinimo !== undefined) {
+        const nextInc = Number(body.incrementoMinimo);
+        if (!Number.isFinite(nextInc) || nextInc < 50) {
+          return NextResponse.json(
+            { error: 'O incremento mínimo deve ser de no mínimo R$ 50,00.' },
+            { status: 400 }
+          );
+        }
+        updates.incremento_minimo = nextInc;
+      }
+
+      if (body.precoArremateImediato !== undefined) {
+        if (body.precoArremateImediato === null || body.precoArremateImediato === '') {
+          updates.preco_arremate_imediato = null;
+        } else {
+          const nextBuyNow = Number(body.precoArremateImediato);
+          const refFloor = Number(updates.lance_atual ?? existingAuction.lance_atual ?? 0);
+          if (!Number.isFinite(nextBuyNow) || nextBuyNow <= refFloor) {
+            return NextResponse.json(
+              { error: 'O preço de arremate imediato deve ser superior ao valor atual do lote.' },
+              { status: 400 }
+            );
+          }
+          updates.preco_arremate_imediato = nextBuyNow;
+        }
+      }
+
+      if (typeof body.tipoFrete === 'string' && (body.tipoFrete === 'FOB' || body.tipoFrete === 'CIF')) {
+        updates.tipo_frete = body.tipoFrete;
+      }
+      if (
+        typeof body.tipoVenda === 'string' &&
+        ['leilao', 'venda_direta', 'giro_rapido', 'operacao_especial'].includes(body.tipoVenda)
+      ) {
+        updates.tipo_venda = body.tipoVenda;
+      }
+
+      if (Object.keys(productUpdates).length === 0 && Object.keys(updates).length === 0) {
+        return NextResponse.json(
+          { error: 'Nenhum campo válido informado para atualização do lote.' },
+          { status: 400 }
+        );
+      }
+
+      if (Object.keys(productUpdates).length > 0) {
+        const { error: prodUpdErr } = await dbClient
+          .from('products')
+          .update(productUpdates)
+          .eq('id', String(product.id));
+        if (prodUpdErr) {
+          return NextResponse.json(
+            { error: prodUpdErr.message || 'Erro ao atualizar dados do produto.' },
+            { status: 500 }
+          );
+        }
+      }
+
+      if (Object.keys(updates).length === 0) {
+        updates.updated_at = new Date().toISOString();
+      }
+      eventLabel = 'Dados do lote atualizados com sucesso.';
     } else {
       return NextResponse.json({ error: 'Ação não suportada para o lote.' }, { status: 400 });
     }

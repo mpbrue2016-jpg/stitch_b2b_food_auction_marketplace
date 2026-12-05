@@ -65,8 +65,10 @@ export const Footer: React.FC = () => {
               <li><Link href="/painel/admin" className="hover:text-white transition-colors">Painel Administrativo Master</Link></li>
               <li><Link href="/governanca#anvisa" className="hover:text-white transition-colors">Compliance Sanitário ANVISA</Link></li>
               <li><Link href="/governanca#worm" className="hover:text-white transition-colors">Auditoria Forense WORM</Link></li>
-              <li><Link href="/governanca#termos" className="hover:text-white transition-colors">Termos de Arremate &amp; Escrow</Link></li>
-              <li><Link href="/governanca#suporte" className="hover:text-white transition-colors">Central de Ajuda 24/7</Link></li>
+              <li><Link href="/termos-de-uso" className="hover:text-white transition-colors">Termos de Uso &amp; Arremate</Link></li>
+              <li><Link href="/politica-de-privacidade" className="hover:text-white transition-colors">Política de Privacidade</Link></li>
+              <li><Link href="/lgpd" className="hover:text-white transition-colors">Canal LGPD (DPO)</Link></li>
+              <li><Link href="/suporte" className="hover:text-white transition-colors">Central de Ajuda &amp; Suporte</Link></li>
             </ul>
           </div>
         </div>

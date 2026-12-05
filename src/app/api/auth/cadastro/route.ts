@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
       uf,
       cep,
       logradouro,
+      aceitouTermos,
     } = body;
 
     // Bloqueia terminantemente auto-cadastro administrativo
@@ -164,6 +165,8 @@ export async function POST(req: NextRequest) {
       uf: cleanUf,
       cep: typeof cep === 'string' ? cep.trim().slice(0, 10) : null,
       logradouro: typeof logradouro === 'string' ? logradouro.trim().slice(0, 255) : null,
+      aceitou_termos: Boolean(aceitouTermos),
+      aceitou_termos_em: aceitouTermos ? new Date().toISOString() : null,
     };
 
     let createdUserId: string | null = null;

@@ -536,6 +536,14 @@ export default function PainelFornecedorPage() {
                           </Link>
                           {!isHomologado && (
                             <>
+                              {!isDemoMode && (
+                                <Link
+                                  href={`/produtos/${lot.id}/editar`}
+                                  className="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-bold text-[11px] inline-block transition-colors"
+                                >
+                                  Editar
+                                </Link>
+                              )}
                               <button
                                 type="button"
                                 disabled={updatingLotId === lot.id}

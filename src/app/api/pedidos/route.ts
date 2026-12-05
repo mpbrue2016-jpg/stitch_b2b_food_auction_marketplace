@@ -301,15 +301,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { data: ruleRow } = await dbClient
-      .from('commission_rules')
-      .select('percentual_padrao')
-      .eq('slug', modalidadeSlug)
-      .eq('ativo', true)
-      .maybeSingle();
+    const [{ data: ruleRow }, { data: feeSetting }] = await Promise.all([
+      dbClient
+        .from('commission_rules')
+        .select('percentual_padrao')
+        .eq('slug', modalidadeSlug)
+        .eq('ativo', true)
+        .maybeSingle(),
+      dbClient
+        .from('system_settings')
+        .select('valor')
+        .eq('chave', 'taxa_escrow_bancaria_fixa')
+        .maybeSingle(),
+    ]);
 
     const commissionRate = Number(ruleRow?.percentual_padrao ?? 6.0);
-    const split = calculateSplit(authoritativeAmount, modalidadeSlug, commissionRate);
+    const parsedFee = Number(feeSetting?.valor);
+    const escrowFee = Number.isFinite(parsedFee) && parsedFee >= 0 ? parsedFee : 15.0;
+    const split = calculateSplit(authoritativeAmount, modalidadeSlug, commissionRate, escrowFee);
 
     const suffix = Date.now().toString().slice(-6);
     const codigoPedido = `PED-${new Date().getFullYear()}-${suffix}`;

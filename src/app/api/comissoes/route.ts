@@ -23,7 +23,8 @@ export async function GET(req: NextRequest) {
 
   const buildResponse = (
     rulesList: typeof DEMO_COMMISSION_RULES,
-    extra: Record<string, unknown> = {}
+    extra: Record<string, unknown> = {},
+    escrowFee: number = 15.0
   ) => {
     if (amountParam) {
       const amount = Number(amountParam);
@@ -46,7 +47,7 @@ export async function GET(req: NextRequest) {
 
       const activeRule = rulesList.find((r) => r.slug === modalidadeParam && r.ativo);
       const effectiveRate = customRate ?? activeRule?.percentualPadrao ?? 6.0;
-      const split = calculateSplit(amount, modalidadeParam, effectiveRate);
+      const split = calculateSplit(amount, modalidadeParam, effectiveRate, escrowFee);
       return NextResponse.json({ split, rules: rulesList, env: envMode, ...extra });
     }
 
@@ -59,20 +60,34 @@ export async function GET(req: NextRequest) {
 
   try {
     const supabase = createServerSupabaseClient();
-    const { data: rows, error } = await supabase
-      .from('commission_rules')
-      .select('*')
-      .order('created_at', { ascending: true });
+    const [{ data: rows, error }, { data: feeSetting }] = await Promise.all([
+      supabase
+        .from('commission_rules')
+        .select('*')
+        .order('created_at', { ascending: true }),
+      supabase
+        .from('system_settings')
+        .select('valor')
+        .eq('chave', 'taxa_escrow_bancaria_fixa')
+        .maybeSingle(),
+    ]);
+
+    const parsedFee = Number(feeSetting?.valor);
+    const escrowFee = Number.isFinite(parsedFee) && parsedFee >= 0 ? parsedFee : 15.0;
 
     if (error) {
       if (error.code === 'PGRST205') {
-        return buildResponse(DEMO_COMMISSION_RULES, { pendingMigration: true });
+        return buildResponse(DEMO_COMMISSION_RULES, { pendingMigration: true }, escrowFee);
       }
       return NextResponse.json({ error: error.message, rules: [] }, { status: 500 });
     }
 
     const rules = (rows || []).map((r) => mapDbCommissionRule(r as Record<string, unknown>));
-    return buildResponse(rules.length > 0 ? rules : DEMO_COMMISSION_RULES, { isDemo: false });
+    return buildResponse(
+      rules.length > 0 ? rules : DEMO_COMMISSION_RULES,
+      { isDemo: false },
+      escrowFee
+    );
   } catch (err) {
     console.error('Erro em GET /api/comissoes:', err);
     return NextResponse.json({ error: 'Erro interno ao consultar comissões.' }, { status: 500 });

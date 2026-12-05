@@ -16,7 +16,8 @@ export interface SplitCalculationResult {
 export function calculateSplit(
   valorTotalArremate: number,
   tipoNegociacaoOrTaxa: string | number = 0,
-  taxaCustomizada?: number
+  taxaCustomizada?: number,
+  taxaEscrowFixa: number = 15.0
 ): SplitCalculationResult {
   let percentual: number | undefined;
 
@@ -31,9 +32,11 @@ export function calculateSplit(
   }
 
   percentual = Math.max(0, Math.min(100, percentual));
+  const safeEscrowFee =
+    Number.isFinite(taxaEscrowFixa) && taxaEscrowFixa >= 0 ? Number(taxaEscrowFixa.toFixed(2)) : 15.0;
 
   const valorComissaoPlataforma = Number(((valorTotalArremate * percentual) / 100).toFixed(2));
-  const taxaEscrowBancaria = valorTotalArremate > 0 ? 3.85 : 0;
+  const taxaEscrowBancaria = valorTotalArremate > 0 ? safeEscrowFee : 0;
   const valorRepasseLiquidoFornecedor = Number(
     (valorTotalArremate - valorComissaoPlataforma).toFixed(2)
   );

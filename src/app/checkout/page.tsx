@@ -118,7 +118,7 @@ function CheckoutContent() {
             percentualComissao: resumedOrder.percentualComissao,
             valorComissaoPlataforma: resumedOrder.valorComissaoPlataforma,
             valorRepasseLiquidoFornecedor: resumedOrder.valorRepasseLiquidoFornecedor,
-            taxaEscrowBancaria: 3.85,
+            taxaEscrowBancaria: 15.0,
             valorDisponivelCustodia: resumedOrder.valorTotalArremate,
           });
 
