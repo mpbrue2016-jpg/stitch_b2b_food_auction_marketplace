@@ -66,7 +66,7 @@ export default function PainelFornecedorPage() {
         setAppointments(Array.isArray(docasData?.appointments) ? docasData.appointments : []);
         setCategories(Array.isArray(catsData?.categories) ? catsData.categories : []);
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         if (active) setLoading(false);
       });
@@ -261,10 +261,9 @@ export default function PainelFornecedorPage() {
             {isDemoMode
               ? 'CNPJ Modelo: 98.765.432/0001-10 • Conta Escrow Modelo Segregada • Liquidação D+0 SPI'
               : profile
-              ? `${profile.cnpj ? `CNPJ: ${profile.cnpj}` : profile.cpf ? `CPF: ${profile.cpf}` : 'Perfil Vendedor'} • Conta Escrow Segregada (${
-                  profile.statusAprovacao === 'aprovado' ? 'Homologada' : 'Em Análise'
+                ? `${profile.cnpj ? `CNPJ: ${profile.cnpj}` : profile.cpf ? `CPF: ${profile.cpf}` : 'Perfil Vendedor'} • Conta Escrow Segregada (${profile.statusAprovacao === 'aprovado' ? 'Homologada' : 'Em Análise'
                 }) • Liquidação D+0 SPI`
-              : 'Conta real autenticada'}
+                : 'Conta real autenticada'}
           </p>
         </div>
 
@@ -400,11 +399,10 @@ export default function PainelFornecedorPage() {
           <button
             type="button"
             onClick={() => setSelectedSegment('todos')}
-            className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition-colors whitespace-nowrap shrink-0 ${
-              selectedSegment === 'todos'
-                ? 'bg-primary text-white border-primary'
-                : 'bg-surface-container-low text-on-surface-variant border-outline-variant/30 hover:text-on-surface'
-            }`}
+            className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition-colors whitespace-nowrap shrink-0 ${selectedSegment === 'todos'
+              ? 'bg-primary text-white border-primary'
+              : 'bg-surface-container-low text-on-surface-variant border-outline-variant/30 hover:text-on-surface'
+              }`}
           >
             Todos ({supplierLots.length})
           </button>
@@ -418,11 +416,10 @@ export default function PainelFornecedorPage() {
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedSegment(cat.id)}
-                className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition-colors whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-primary text-white border-primary'
-                    : 'bg-surface-container-low text-on-surface-variant border-outline-variant/30 hover:text-on-surface'
-                }`}
+                className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition-colors whitespace-nowrap shrink-0 ${active
+                  ? 'bg-primary text-white border-primary'
+                  : 'bg-surface-container-low text-on-surface-variant border-outline-variant/30 hover:text-on-surface'
+                  }`}
               >
                 {cat.nome} ({count})
               </button>
@@ -488,93 +485,92 @@ export default function PainelFornecedorPage() {
                     )?.nome || 'Geral B2B';
                   const isHomologado = lot.status === 'homologado';
                   const isEncerrado = lot.status === 'encerrado';
-                    return (
-                      <tr key={lot.id} className="hover:bg-surface-container-low/50">
-                        <td className="p-3 font-mono font-bold text-primary">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {(isDemoMode || lot.isDemo) && <DemoBadge compact />}
-                            <span>{lot.codigoLote}</span>
-                          </div>
-                        </td>
-                        <td className="p-3">
-                          <span className="font-bold text-on-surface block">{lot.produto.titulo}</span>
-                          <span className="text-[10px] text-on-surface-variant block">
-                            {catName} • GTIN: {lot.produto.gtinEan}
-                          </span>
-                        </td>
-                        <td className="p-3 font-medium text-on-surface">
-                          {lot.produto.totalCaixas} cxs ({lot.produto.paletes} paletes)
-                        </td>
-                        <td className="p-3">
-                          <span className="font-bold text-on-surface">{lot.produto.dataValidade}</span>
-                          <span className="text-[10px] text-secondary block font-semibold">
-                            {lot.produto.diasRestantesValidade} dias restantes
-                          </span>
-                        </td>
-                        <td className="p-3 font-extrabold text-primary text-sm">
-                          R$ {lot.lanceAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                          <span className="text-[10px] text-on-surface-variant font-normal block">
-                            {lot.totalLances} lance(s)
-                          </span>
-                        </td>
-                        <td className="p-3">
-                          <span
-                            className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${
-                              isHomologado
-                                ? 'bg-secondary-fixed text-on-secondary-fixed'
-                                : isEncerrado
-                                ? 'bg-surface-container-high text-outline'
-                                : 'bg-primary-fixed text-on-primary-fixed'
+                  return (
+                    <tr key={lot.id} className="hover:bg-surface-container-low/50">
+                      <td className="p-3 font-mono font-bold text-primary">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {(isDemoMode || lot.isDemo) && <DemoBadge compact />}
+                          <span>{lot.codigoLote}</span>
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <span className="font-bold text-on-surface block">{lot.produto.titulo}</span>
+                        <span className="text-[10px] text-on-surface-variant block">
+                          {catName} • GTIN: {lot.produto.gtinEan}
+                        </span>
+                      </td>
+                      <td className="p-3 font-medium text-on-surface">
+                        {lot.produto.totalCaixas} cxs ({lot.produto.paletes} paletes)
+                      </td>
+                      <td className="p-3">
+                        <span className="font-bold text-on-surface">{lot.produto.dataValidade}</span>
+                        <span className="text-[10px] text-secondary block font-semibold">
+                          {lot.produto.diasRestantesValidade} dias restantes
+                        </span>
+                      </td>
+                      <td className="p-3 font-extrabold text-primary text-sm">
+                        R$ {lot.lanceAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                        <span className="text-[10px] text-on-surface-variant font-normal block">
+                          {lot.totalLances} lance(s)
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        <span
+                          className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${isHomologado
+                            ? 'bg-secondary-fixed text-on-secondary-fixed'
+                            : isEncerrado
+                              ? 'bg-surface-container-high text-outline'
+                              : 'bg-primary-fixed text-on-primary-fixed'
                             }`}
+                        >
+                          {lot.status}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            href={`/leiloes/${lot.id}`}
+                            className="px-2.5 py-1 rounded-lg bg-primary hover:bg-primary-container text-white font-bold text-[11px] inline-block transition-colors"
                           >
-                            {lot.status}
-                          </span>
-                        </td>
-                        <td className="p-3">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Link
-                              href={`/leiloes/${lot.id}`}
-                              className="px-2.5 py-1 rounded-lg bg-primary hover:bg-primary-container text-white font-bold text-[11px] inline-block transition-colors"
-                            >
-                              Monitorar
-                            </Link>
-                            {!isHomologado && (
-                              <>
+                            Monitorar
+                          </Link>
+                          {!isHomologado && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={updatingLotId === lot.id}
+                                onClick={() => void handleLotAction(lot, 'extend_auction', 24)}
+                                className="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-bold text-[11px] disabled:opacity-50"
+                              >
+                                +24h
+                              </button>
+                              {isEncerrado ? (
                                 <button
                                   type="button"
                                   disabled={updatingLotId === lot.id}
-                                  onClick={() => void handleLotAction(lot, 'extend_auction', 24)}
-                                  className="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-bold text-[11px] disabled:opacity-50"
+                                  onClick={() => void handleLotAction(lot, 'reactivate_auction')}
+                                  className="px-2.5 py-1 rounded-lg bg-secondary hover:bg-secondary-container text-white hover:text-on-secondary-container font-bold text-[11px] disabled:opacity-50"
                                 >
-                                  +24h
+                                  Reativar
                                 </button>
-                                {isEncerrado ? (
-                                  <button
-                                    type="button"
-                                    disabled={updatingLotId === lot.id}
-                                    onClick={() => void handleLotAction(lot, 'reactivate_auction')}
-                                    className="px-2.5 py-1 rounded-lg bg-secondary hover:bg-secondary-container text-white hover:text-on-secondary-container font-bold text-[11px] disabled:opacity-50"
-                                  >
-                                    Reativar
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={updatingLotId === lot.id}
-                                    onClick={() => void handleLotAction(lot, 'close_auction')}
-                                    className="px-2.5 py-1 rounded-lg bg-error-container/70 hover:bg-error-container text-on-error-container font-bold text-[11px] disabled:opacity-50"
-                                  >
-                                    Encerrar
-                                  </button>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  });
-                })()}
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={updatingLotId === lot.id}
+                                  onClick={() => void handleLotAction(lot, 'close_auction')}
+                                  className="px-2.5 py-1 rounded-lg bg-error-container/70 hover:bg-error-container text-on-error-container font-bold text-[11px] disabled:opacity-50"
+                                >
+                                  Encerrar
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                });
+              })()}
             </tbody>
           </table>
         </div>
@@ -635,17 +631,16 @@ export default function PainelFornecedorPage() {
                       </td>
                       <td className="p-3">
                         <span
-                          className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${
-                            order.statusPagamento === 'repasse_liquidado_d0'
-                              ? 'bg-secondary-fixed text-on-secondary-fixed'
-                              : order.statusPagamento === 'em_custodia_escrow'
+                          className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${order.statusPagamento === 'repasse_liquidado_d0'
+                            ? 'bg-secondary-fixed text-on-secondary-fixed'
+                            : order.statusPagamento === 'em_custodia_escrow'
                               ? 'bg-primary-fixed text-on-primary-fixed'
                               : order.statusPagamento === 'em_disputa'
-                              ? 'bg-tertiary-fixed text-on-tertiary-fixed'
-                              : order.statusPagamento === 'estornado'
-                              ? 'bg-error-container text-on-error-container'
-                              : 'bg-surface-container-high text-on-surface'
-                          }`}
+                                ? 'bg-tertiary-fixed text-on-tertiary-fixed'
+                                : order.statusPagamento === 'estornado'
+                                  ? 'bg-error-container text-on-error-container'
+                                  : 'bg-surface-container-high text-on-surface'
+                            }`}
                         >
                           {order.statusPagamento}
                         </span>

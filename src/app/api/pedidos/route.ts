@@ -176,7 +176,6 @@ export async function POST(req: NextRequest) {
       sourceType = 'buy_now',
       proposalId,
       orderIdToConfirm,
-      pixComprovanteCodigo,
     } = body;
 
     const dbClient = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
@@ -189,68 +188,10 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const { data: existingOrder, error: exErr } = await dbClient
-        .from('orders')
-        .select(ORDER_SELECT)
-        .eq('id', orderIdToConfirm)
-        .maybeSingle();
-
-      if (exErr || !existingOrder) {
-        return NextResponse.json({ error: 'Pedido não localizado.' }, { status: 404 });
-      }
-      if (isDemoOrderRow(existingOrder as Record<string, unknown>)) {
-        return NextResponse.json(
-          { error: 'Ambiente Modelo não permite liquidação financeira real.' },
-          { status: 403 }
-        );
-      }
-      if (
-        String(existingOrder.comprador_id) !== ctx.user.id &&
-        !isAuthorizedAdminProfile(ctx.profile)
-      ) {
-        return NextResponse.json({ error: 'Acesso negado a este pedido.' }, { status: 403 });
-      }
-
-      const { data: updatedOrder, error: updErr } = await dbClient
-        .from('orders')
-        .update({
-          status_pagamento: 'em_custodia_escrow',
-          comprovante_pix_spi:
-            typeof pixComprovanteCodigo === 'string' && pixComprovanteCodigo.trim()
-              ? pixComprovanteCodigo.trim().slice(0, 180)
-              : existingOrder.comprovante_pix_spi,
-        })
-        .eq('id', orderIdToConfirm)
-        .select(ORDER_SELECT)
-        .single();
-
-      if (updErr || !updatedOrder) {
-        return NextResponse.json({ error: updErr?.message || 'Erro ao confirmar depósito.' }, { status: 500 });
-      }
-
-      if (existingOrder.auction_id) {
-        await dbClient
-          .from('auctions')
-          .update({ status: 'homologado', vencedor_id: existingOrder.comprador_id })
-          .eq('id', existingOrder.auction_id);
-      }
-
-      await dbClient
-        .from('payment_transactions')
-        .update({
-          status: 'pago',
-          paid_at: new Date().toISOString(),
-          e2e_id:
-            typeof pixComprovanteCodigo === 'string' && pixComprovanteCodigo.trim()
-              ? pixComprovanteCodigo.trim().slice(0, 80)
-              : null,
-        })
-        .eq('order_id', existingOrder.id);
-
-      return NextResponse.json({
-        message: 'Depósito Escrow homologado e pedido gerado com sucesso',
-        order: mapDbOrderToEscrowOrder(updatedOrder as Record<string, unknown>),
-      });
+      return NextResponse.json(
+        { error: 'O pagamento só pode ser confirmado por um webhook autenticado do provedor.' },
+        { status: 409 }
+      );
     }
 
     if (!loteId) {
@@ -391,8 +332,6 @@ export async function POST(req: NextRequest) {
       pixKey,
     });
 
-    const hasPixReceipt =
-      typeof pixComprovanteCodigo === 'string' && pixComprovanteCodigo.trim().length > 0;
     const initialPaymentStatus = 'aguardando_pagamento';
 
     const orderPayload: Record<string, unknown> = {
@@ -409,7 +348,7 @@ export async function POST(req: NextRequest) {
       status_logistica: 'agendamento_doca',
       doca_agendada: 'Aguardando agendamento de Doca FOB no CD',
       termo_arremate_hash: termoArremateHash,
-      comprovante_pix_spi: hasPixReceipt ? pixComprovanteCodigo.trim().slice(0, 180) : txid,
+      comprovante_pix_spi: txid,
       is_demo: false,
     };
 

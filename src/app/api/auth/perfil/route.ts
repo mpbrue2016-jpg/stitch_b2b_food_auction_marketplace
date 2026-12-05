@@ -65,8 +65,8 @@ export async function GET() {
         telefone: meta.telefone || null,
         cidade: meta.cidade || 'São Paulo',
         uf: (meta.uf || 'SP').slice(0, 2).toUpperCase(),
-        limite_credito_escrow: safeRole === 'comprador' ? 50000 : 0,
-        status_aprovacao: 'aprovado',
+        limite_credito_escrow: 0,
+        status_aprovacao: isSoleAdminAccount ? 'aprovado' : 'em_analise',
       };
 
       let { data: inserted, error: upsertErr } = await writer

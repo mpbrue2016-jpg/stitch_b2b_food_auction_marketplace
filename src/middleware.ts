@@ -65,10 +65,10 @@ export async function middleware(request: NextRequest) {
     } = await supabase.auth.getUser();
     user = authUser
       ? {
-          id: authUser.id,
-          email: authUser.email,
-          user_metadata: (authUser.user_metadata || {}) as Record<string, unknown>,
-        }
+        id: authUser.id,
+        email: authUser.email,
+        user_metadata: (authUser.user_metadata || {}) as Record<string, unknown>,
+      }
       : null;
   } catch {
     user = null;
@@ -110,10 +110,10 @@ export async function middleware(request: NextRequest) {
         ...legacyRes,
         data: legacyRes.data
           ? {
-              ...legacyRes.data,
-              cpf: null,
-              is_demo: false,
-            }
+            ...legacyRes.data,
+            cpf: null,
+            is_demo: false,
+          }
           : null,
       } as typeof profileRes;
     }
@@ -126,8 +126,8 @@ export async function middleware(request: NextRequest) {
         const effectiveCpf = profile.cpf
           ? String(profile.cpf)
           : isSoleAdminEmail(effectiveEmail)
-          ? SOLE_ADMIN_CPF_FORMATTED
-          : null;
+            ? SOLE_ADMIN_CPF_FORMATTED
+            : null;
         role = isAuthorizedAdminProfile({
           role: rawRole,
           email: effectiveEmail,
@@ -139,13 +139,11 @@ export async function middleware(request: NextRequest) {
       } else {
         role = rawRole;
       }
-    } else if (!profile && isSoleAdminEmail(user.email)) {
-      role = 'admin';
     } else if (!profile && user.user_metadata?.role === 'fornecedor') {
       role = 'fornecedor';
     }
   } catch {
-    role = isSoleAdminEmail(user.email) ? 'admin' : 'comprador';
+    role = 'comprador';
   }
 
   // Painel Admin Master é sempre restrito à role admin

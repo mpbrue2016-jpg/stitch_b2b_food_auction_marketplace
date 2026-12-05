@@ -151,7 +151,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (ctx.profile.statusAprovacao !== 'aprovado') {
+    const dbClient = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
+
+    // Carregar parâmetros operacionais configurados pelo Admin em system_settings
+    let requireApprovedKyc = true;
+    let antiSnipingMinutes = 3;
+    try {
+      const { data: settingsRows } = await dbClient
+        .from('system_settings')
+        .select('chave, valor')
+        .in('chave', ['exigir_kyc_aprovado_para_lance', 'anti_sniping_janela_minutos']);
+      for (const s of settingsRows || []) {
+        if (s.chave === 'exigir_kyc_aprovado_para_lance') {
+          requireApprovedKyc = String(s.valor).toLowerCase() !== 'false';
+        } else if (s.chave === 'anti_sniping_janela_minutos') {
+          const parsedMin = Number(s.valor);
+          if (Number.isFinite(parsedMin) && parsedMin >= 1 && parsedMin <= 30) {
+            antiSnipingMinutes = Math.round(parsedMin);
+          }
+        }
+      }
+    } catch {
+      // fallback seguro quando tabela system_settings ainda estiver pendente
+    }
+
+    if (requireApprovedKyc && ctx.profile.statusAprovacao !== 'aprovado') {
       return NextResponse.json(
         {
           error:
@@ -182,8 +206,6 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       );
     }
-
-    const dbClient = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
 
     const { data: auctionRow, error: fetchErr } = await dbClient
       .from('auctions')
@@ -255,9 +277,9 @@ export async function POST(req: NextRequest) {
     }
 
     const diffMinutes = (endsAt - now) / (1000 * 60);
-    const extendedDueToAntiSniping = diffMinutes <= 3;
+    const extendedDueToAntiSniping = diffMinutes <= antiSnipingMinutes;
     const updatedEndsAt = extendedDueToAntiSniping
-      ? new Date(endsAt + 3 * 60 * 1000).toISOString()
+      ? new Date(endsAt + antiSnipingMinutes * 60 * 1000).toISOString()
       : String(auctionRow.termina_em);
 
     const totalUnidades = Math.max(1, Number(product.total_unidades ?? 1));
@@ -268,6 +290,46 @@ export async function POST(req: NextRequest) {
     );
 
     const previousWinnerId = auctionRow.vencedor_id ? String(auctionRow.vencedor_id) : null;
+    const nextStatus = extendedDueToAntiSniping ? 'reta_final' : auctionRow.status;
+
+    // Atualização otimista com verificação de concorrência para impedir race condition em lances simultâneos
+    let lockQuery = dbClient
+      .from('auctions')
+      .update({
+        lance_atual: parsedBid,
+        total_lances: totalLances + 1,
+        ultimo_lance_empresa: ctx.profile.nomeFantasia,
+        vencedor_id: ctx.user.id,
+        termina_em: updatedEndsAt,
+        status: nextStatus,
+      })
+      .eq('id', loteId)
+      .eq('total_lances', totalLances);
+
+    if (auctionRow.lance_atual !== null && auctionRow.lance_atual !== undefined) {
+      lockQuery = lockQuery.eq('lance_atual', auctionRow.lance_atual);
+    }
+
+    const { data: updatedAuction, error: updErr } = await lockQuery
+      .select('*, products(*)')
+      .maybeSingle();
+
+    if (updErr) {
+      return NextResponse.json(
+        { error: updErr.message || 'Erro ao atualizar lote do pregão.' },
+        { status: 500 }
+      );
+    }
+
+    if (!updatedAuction) {
+      return NextResponse.json(
+        {
+          error:
+            'Outro comprador registrou um lance neste mesmo instante. Atualize o valor mínimo e tente novamente.',
+        },
+        { status: 409 }
+      );
+    }
 
     const bidPayload: Record<string, unknown> = {
       auction_id: loteId,
@@ -297,31 +359,20 @@ export async function POST(req: NextRequest) {
     }
 
     if (bidErr || !insertedBid) {
+      await dbClient
+        .from('auctions')
+        .update({
+          lance_atual: auctionRow.lance_atual,
+          total_lances: totalLances,
+          ultimo_lance_empresa: auctionRow.ultimo_lance_empresa,
+          vencedor_id: previousWinnerId,
+          termina_em: auctionRow.termina_em,
+          status: auctionRow.status,
+        })
+        .eq('id', loteId);
+
       return NextResponse.json(
         { error: bidErr?.message || 'Erro ao registrar lance no banco de dados.' },
-        { status: 500 }
-      );
-    }
-
-    const nextStatus = extendedDueToAntiSniping ? 'reta_final' : auctionRow.status;
-
-    const { data: updatedAuction, error: updErr } = await dbClient
-      .from('auctions')
-      .update({
-        lance_atual: parsedBid,
-        total_lances: totalLances + 1,
-        ultimo_lance_empresa: ctx.profile.nomeFantasia,
-        vencedor_id: ctx.user.id,
-        termina_em: updatedEndsAt,
-        status: nextStatus,
-      })
-      .eq('id', loteId)
-      .select('*, products(*)')
-      .single();
-
-    if (updErr || !updatedAuction) {
-      return NextResponse.json(
-        { error: updErr?.message || 'Erro ao atualizar lote do pregão.' },
         { status: 500 }
       );
     }
@@ -351,7 +402,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       message: extendedDueToAntiSniping
-        ? 'Lance homologado! Proteção Anti-Sniping prorrogou o pregão em +3 min.'
+        ? `Lance homologado! Proteção Anti-Sniping prorrogou o pregão em +${antiSnipingMinutes} min.`
         : 'Lance homologado com sucesso no livro de ofertas do pregão',
       bid: mapDbBidToAuctionBid(insertedBid as Record<string, unknown>, ctx.user.id),
       lot: mapDbAuctionToAuctionLot(updatedAuction as Record<string, unknown>),

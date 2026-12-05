@@ -32,10 +32,10 @@ function applyCookies(
 function translateAdminAuthError(rawMessage?: string | null): string {
   const lower = (rawMessage || '').toLowerCase();
   if (lower.includes('invalid login credentials')) {
-    return 'E-mail ou senha incorretos no Supabase Auth para mpbrue2016@gmail.com. Caso ainda não tenha criado este usuário no Supabase Auth, cadastre-o em /cadastro ou em Authentication → Users no Supabase (ou redefina a senha em "Esqueceu a senha?").';
+    return 'E-mail ou senha incorretos no Supabase Auth para a conta administrativa. Caso ainda não tenha criado este usuário no Supabase Auth, cadastre-o em Authentication → Users no Supabase ou redefina a senha em "Esqueceu a senha?".';
   }
   if (lower.includes('email not confirmed')) {
-    return 'O e-mail mpbrue2016@gmail.com ainda aguarda confirmação no Supabase Auth. Confirme o link enviado ao e-mail ou aprove o usuário em Authentication → Users.';
+    return 'O e-mail do Administrador Master ainda aguarda confirmação no Supabase Auth. Confirme o link enviado ao e-mail ou aprove o usuário em Authentication → Users.';
   }
   return rawMessage || 'Credenciais de administrador inválidas.';
 }
@@ -287,7 +287,7 @@ export async function POST(req: NextRequest) {
         NextResponse.json(
           {
             error:
-              'Sua conta mpbrue2016@gmail.com está cadastrada no banco com perfil comum (não-admin) e não pôde ser promovida automaticamente. Execute a migration 20261121000000_sole_admin_restriction.sql no SQL Editor do Supabase ou configure SUPABASE_SERVICE_ROLE_KEY nas variáveis do servidor.',
+              'Sua conta está cadastrada no banco com perfil comum (não-admin) e não pôde ser promovida automaticamente. Execute a migration 20261121000000_sole_admin_restriction.sql no SQL Editor do Supabase ou configure SUPABASE_SERVICE_ROLE_KEY nas variáveis do servidor.',
           },
           { status: 403 }
         ),

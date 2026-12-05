@@ -93,7 +93,23 @@ const nextConfig = {
       },
       {
         protocol: 'https',
-        hostname: '**',
+        hostname: 'gtin.rscsistemas.com.br',
+        pathname: '/**',
+      },
+      {
+        protocol: 'https',
+        hostname: 'global.si5.com.br',
+        pathname: '/**',
+      },
+      {
+        protocol: 'https',
+        hostname: 'api.kodebar.com.br',
+        pathname: '/**',
+      },
+      {
+        protocol: 'https',
+        hostname: 'cdn-cosmos.bluesoft.com.br',
+        pathname: '/**',
       },
     ],
   },

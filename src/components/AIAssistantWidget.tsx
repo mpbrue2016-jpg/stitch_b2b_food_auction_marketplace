@@ -32,6 +32,14 @@ export const AIAssistantWidget: React.FC = () => {
       const data = await response.json().catch(() => null);
       if (response.ok && data?.reply) {
         setMessages((prev) => [...prev, { role: 'assistant', text: data.reply }]);
+      } else if (response.status === 401) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: 'assistant',
+            text: 'Para proteger a inteligência analítica, faça login em sua conta oficial antes de consultar o Assistente IA B2B.',
+          },
+        ]);
       } else {
         setMessages((prev) => [
           ...prev,

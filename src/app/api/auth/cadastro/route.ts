@@ -238,8 +238,8 @@ export async function POST(req: NextRequest) {
         uf: metadataPayload.uf,
         cep: metadataPayload.cep,
         logradouro: metadataPayload.logradouro,
-        limite_credito_escrow: resolvedRole === 'comprador' ? 50000 : 0,
-        status_aprovacao: 'aprovado',
+        limite_credito_escrow: 0,
+        status_aprovacao: 'em_analise',
       };
 
       let { data: profileRow, error: profileErr } = await admin
@@ -357,7 +357,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            'Este e-mail já possui cadastro ativo no Supabase Auth. Entre pela tela /login (use a aba Admin Master para o CPF 115.670.258-54) ou redefina a senha em /recuperar-senha.',
+            'Este e-mail já possui cadastro ativo no Supabase Auth. Entre pela tela /login (use a aba Admin Master com o CPF autorizado) ou redefina a senha em /recuperar-senha.',
         },
         { status: 409 }
       );
@@ -380,8 +380,8 @@ export async function POST(req: NextRequest) {
         uf: metadataPayload.uf,
         cep: metadataPayload.cep,
         logradouro: metadataPayload.logradouro,
-        limite_credito_escrow: resolvedRole === 'comprador' ? 50000 : 0,
-        status_aprovacao: 'aprovado',
+        limite_credito_escrow: 0,
+        status_aprovacao: 'em_analise',
       };
 
       const { error: pErr } = await supabase

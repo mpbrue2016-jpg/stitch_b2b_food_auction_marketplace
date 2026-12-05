@@ -10,7 +10,6 @@ import { useEnvironment } from '@/components/EnvironmentProvider';
 import { DemoBadge, DidacticHint } from '@/components/DemoBadge';
 import { CartItem, clearCart, removeLotFromCart, syncCartFromServer } from '@/lib/cart-store';
 import { calculateSplit, SplitCalculationResult } from '@/lib/commission-engine';
-import { PixQrScanner } from '@/components/PixQrScanner';
 import { AuctionLot, EscrowOrder } from '@/lib/types';
 
 interface PendingPixCharge {
@@ -123,12 +122,15 @@ function CheckoutContent() {
             valorDisponivelCustodia: resumedOrder.valorTotalArremate,
           });
 
-          if (resumedOrder.statusPagamento !== 'aguardando_pagamento') {
+          if (
+            resumedOrder.statusPagamento === 'em_custodia_escrow' ||
+            resumedOrder.statusPagamento === 'repasse_liquidado_d0'
+          ) {
             setConfirmed(true);
-            if (resumedOrder.comprovantePix) {
-              setScannedReceiptCode(resumedOrder.comprovantePix);
-            }
-          } else if (orderData?.pix?.pixCopiaCola) {
+          } else if (
+            resumedOrder.statusPagamento === 'aguardando_pagamento' &&
+            orderData?.pix?.pixCopiaCola
+          ) {
             setPendingCharge({
               orderIds: [resumedOrder.id],
               orderCodes: [resumedOrder.codigoPedido],
@@ -203,26 +205,26 @@ function CheckoutContent() {
     resumedAmount !== null
       ? resumedAmount
       : isMultiLotCart
-      ? cartCheckoutItems.reduce((acc, item) => acc + item.precoTotal, 0)
-      : Number.isFinite(parsedValorParam) && parsedValorParam > 0
-      ? parsedValorParam
-      : fromCart && cartCheckoutItems[0]
-      ? cartCheckoutItems[0].precoTotal
-      : lot?.precoArremateImediato || lot?.lanceAtual || 0;
+        ? cartCheckoutItems.reduce((acc, item) => acc + item.precoTotal, 0)
+        : Number.isFinite(parsedValorParam) && parsedValorParam > 0
+          ? parsedValorParam
+          : fromCart && cartCheckoutItems[0]
+            ? cartCheckoutItems[0].precoTotal
+            : lot?.precoArremateImediato || lot?.lanceAtual || 0;
   const modalidade = lot?.tipoVenda || 'leilao';
 
   const resolvedSourceType: 'buy_now' | 'auction' | 'proposal' =
     sourceTypeParam === 'proposal' || proposalId
       ? 'proposal'
       : sourceTypeParam === 'auction'
-      ? 'auction'
-      : lot &&
-        lot.tipoVenda === 'leilao' &&
-        Number.isFinite(parsedValorParam) &&
-        parsedValorParam === lot.lanceAtual &&
-        (!lot.precoArremateImediato || parsedValorParam < lot.precoArremateImediato)
-      ? 'auction'
-      : 'buy_now';
+        ? 'auction'
+        : lot &&
+          lot.tipoVenda === 'leilao' &&
+          Number.isFinite(parsedValorParam) &&
+          parsedValorParam === lot.lanceAtual &&
+          (!lot.precoArremateImediato || parsedValorParam < lot.precoArremateImediato)
+          ? 'auction'
+          : 'buy_now';
 
   const [split, setSplit] = useState<SplitCalculationResult>(() =>
     calculateSplit(totalAmount, modalidade)
@@ -246,7 +248,7 @@ function CheckoutContent() {
           setSplit(data.split);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -256,11 +258,9 @@ function CheckoutContent() {
   const [pendingCharge, setPendingCharge] = useState<PendingPixCharge | null>(null);
   const [generatingCharge, setGeneratingCharge] = useState(false);
   const [pixCopied, setPixCopied] = useState(false);
-  const [downloadingQr, setDownloadingQr] = useState(false);
-  const [qrDownloadStatus, setQrDownloadStatus] = useState<string | null>(null);
-  const [showQrScanner, setShowQrScanner] = useState(false);
-  const [scannedReceiptCode, setScannedReceiptCode] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [orderHash, setOrderHash] = useState<string>('');
@@ -391,9 +391,6 @@ function CheckoutContent() {
   ]);
 
   const pixCopiaCola = pendingCharge?.pixCopiaCola || '';
-  const qrImageUrl = pixCopiaCola
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(pixCopiaCola)}`
-    : '';
 
   const handleCopyPix = async () => {
     if (!pixCopiaCola) return;
@@ -406,143 +403,68 @@ function CheckoutContent() {
     }
   };
 
-  const handleDownloadQrCode = async () => {
-    if (downloadingQr || !qrImageUrl || !lot) return;
-    setDownloadingQr(true);
-    setQrDownloadStatus(null);
-    try {
-      const response = await fetch(qrImageUrl);
-      if (!response.ok) throw new Error('Falha ao baixar QR');
-      const blob = await response.blob();
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      link.download = `comprovante-pix-${lot.codigoLote}.png`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(objectUrl);
-      setQrDownloadStatus('QR Code salvo! Envie este PNG no leitor abaixo para testar.');
-      setTimeout(() => setQrDownloadStatus(null), 4000);
-    } catch {
-      setQrDownloadStatus('Não foi possível baixar o PNG do QR Code agora.');
-    } finally {
-      setDownloadingQr(false);
-    }
-  };
-
-  const handleConfirmPayment = async (pixComprovanteCodigo?: string) => {
-    if (confirming || confirmed || !lot) return;
-
-    if (isSimulationCheckout) {
-      setConfirming(true);
-      setCheckoutError(null);
-      const itemsToSimulate = isMultiLotCart
-        ? cartCheckoutItems.map((i) => ({ lot: i.lot, amount: i.precoTotal }))
-        : [{ lot, amount: totalAmount }];
-
-      const codes: string[] = [];
-      let lastSimHash = '';
-      for (const item of itemsToSimulate) {
-        const simOrder = simulateCreateOrder(item.lot, item.amount);
-        codes.push(simOrder.codigoPedido);
-        lastSimHash = simOrder.termoArremateHash || '';
-      }
-      if (isMultiLotCart) simulateClearCart();
-      else simulateRemoveFromCart(lot.id);
-
-      setOrderCode(codes.join(' • '));
-      setOrderHash(lastSimHash);
-      setConfirmed(true);
-      setConfirming(false);
-      return;
-    }
-
-    if (!user) {
-      setCheckoutError('Faça login com seu CNPJ homologado antes de confirmar o pagamento.');
-      return;
-    }
+  const handleSimulateConfirmation = () => {
+    if (!isSimulationCheckout || confirming || confirmed || !lot) return;
     setConfirming(true);
     setCheckoutError(null);
-    try {
-      const createdCodes: string[] = [];
-      let lastHash: string | null = null;
+    const itemsToSimulate = isMultiLotCart
+      ? cartCheckoutItems.map((i) => ({ lot: i.lot, amount: i.precoTotal }))
+      : [{ lot, amount: totalAmount }];
 
-      if (pendingCharge && pendingCharge.orderIds.length > 0) {
-        for (const orderIdToConfirm of pendingCharge.orderIds) {
-          const res = await fetch('/api/pedidos', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              orderIdToConfirm,
-              pixComprovanteCodigo,
-            }),
-          });
-          const data = await res.json();
-          if (!res.ok) {
-            setCheckoutError(
-              data?.error || 'Não foi possível homologar o pagamento em custódia Escrow.'
-            );
-            setConfirming(false);
-            return;
-          }
-          if (data?.order?.termoArremateHash) lastHash = data.order.termoArremateHash;
-          if (data?.order?.codigoPedido) createdCodes.push(data.order.codigoPedido);
-        }
-      } else {
-        const itemsToOrder = isMultiLotCart
-          ? cartCheckoutItems.map((i) => ({ loteId: i.lot.id }))
-          : [{ loteId: lot.id }];
-
-        for (const item of itemsToOrder) {
-          const res = await fetch('/api/pedidos', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              loteId: item.loteId,
-              sourceType: resolvedSourceType,
-              proposalId: proposalId || undefined,
-              pixComprovanteCodigo,
-            }),
-          });
-          const data = await res.json();
-          if (!res.ok) {
-            setCheckoutError(
-              data?.error || 'Não foi possível homologar o pagamento em custódia Escrow.'
-            );
-            setConfirming(false);
-            return;
-          }
-          if (data?.order?.termoArremateHash) lastHash = data.order.termoArremateHash;
-          if (data?.order?.codigoPedido) createdCodes.push(data.order.codigoPedido);
-        }
-      }
-
-      if (lastHash) setOrderHash(lastHash);
-      if (createdCodes.length > 0) setOrderCode(createdCodes.join(' • '));
-      if (typeof window !== 'undefined' && checkoutCacheKey) {
-        window.sessionStorage.removeItem(checkoutCacheKey);
-      }
-
-      if (isMultiLotCart) {
-        clearCart();
-      } else {
-        removeLotFromCart(lot.id);
-      }
-      setConfirmed(true);
-    } catch {
-      setCheckoutError(
-        'Falha de comunicação com o servidor Escrow. Verifique a conexão e tente novamente.'
-      );
-    } finally {
-      setConfirming(false);
+    const codes: string[] = [];
+    let lastSimHash = '';
+    for (const item of itemsToSimulate) {
+      const simOrder = simulateCreateOrder(item.lot, item.amount);
+      codes.push(simOrder.codigoPedido);
+      lastSimHash = simOrder.termoArremateHash || '';
     }
+    if (isMultiLotCart) simulateClearCart();
+    else simulateRemoveFromCart(lot.id);
+
+    setOrderCode(codes.join(' • '));
+    setOrderHash(lastSimHash);
+    setConfirmed(true);
+    setConfirming(false);
   };
 
-  const handleQrReceiptScanned = (decodedPayload: string) => {
-    setScannedReceiptCode(decodedPayload);
-    setShowQrScanner(false);
-    void handleConfirmPayment(decodedPayload);
+  const handleCheckPaymentStatus = async () => {
+    if (isSimulationCheckout || checkingStatus || !pendingCharge?.orderIds?.length) return;
+    setCheckingStatus(true);
+    setCheckoutError(null);
+    setStatusNotice(null);
+    try {
+      let allConfirmed = true;
+      for (const id of pendingCharge.orderIds) {
+        const res = await fetch(`/api/pedidos?env=original&orderId=${encodeURIComponent(id)}`, {
+          cache: 'no-store',
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.order) {
+          allConfirmed = false;
+          continue;
+        }
+        const statusPag = data.order.statusPagamento;
+        if (statusPag !== 'em_custodia_escrow' && statusPag !== 'repasse_liquidado_d0') {
+          allConfirmed = false;
+        }
+      }
+      if (allConfirmed) {
+        if (typeof window !== 'undefined' && checkoutCacheKey) {
+          window.sessionStorage.removeItem(checkoutCacheKey);
+        }
+        if (isMultiLotCart) clearCart();
+        else if (lot) removeLotFromCart(lot.id);
+        setConfirmed(true);
+      } else {
+        setStatusNotice(
+          'Pagamento ainda aguardando confirmação do provedor bancário via webhook autenticado.'
+        );
+      }
+    } catch {
+      setCheckoutError('Não foi possível consultar o status atualizado do pedido.');
+    } finally {
+      setCheckingStatus(false);
+    }
   };
 
   if (loadingLot) {
@@ -670,8 +592,8 @@ function CheckoutContent() {
               {isSimulationCheckout
                 ? `SIMULAÇÃO — AMBIENTE MODELO • ${orderCode || 'PEDIDO DEMONSTRATIVO'}`
                 : orderCode
-                ? `PEDIDO ${orderCode} • PAGAMENTO CONFIRMADO EM CUSTÓDIA ESCROW`
-                : 'PAGAMENTO CONFIRMADO EM CUSTÓDIA ESCROW'}
+                  ? `PEDIDO ${orderCode} • PAGAMENTO CONFIRMADO EM CUSTÓDIA ESCROW`
+                  : 'PAGAMENTO CONFIRMADO EM CUSTÓDIA ESCROW'}
             </span>
             <h2 className="text-2xl font-extrabold text-on-surface">
               {isSimulationCheckout
@@ -694,14 +616,6 @@ function CheckoutContent() {
                 {orderHash}
               </span>
             </div>
-            {scannedReceiptCode && (
-              <div className="flex justify-between items-center gap-2">
-                <span className="text-on-surface-variant shrink-0">Comprovante QR Lido:</span>
-                <span className="font-mono text-[10px] text-secondary font-bold truncate max-w-[200px]">
-                  {scannedReceiptCode}
-                </span>
-              </div>
-            )}
             <div className="flex justify-between">
               <span className="text-on-surface-variant">
                 {lot.tipoFrete === 'CIF' ? 'Entrega CIF:' : 'Retirada FOB:'}
@@ -870,11 +784,10 @@ function CheckoutContent() {
               <button
                 type="button"
                 onClick={() => setPaymentMethod('pix')}
-                className={`py-2 px-3 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
-                  paymentMethod === 'pix'
+                className={`py-2 px-3 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${paymentMethod === 'pix'
                     ? 'border-primary bg-primary text-white shadow-sm'
                     : 'border-outline-variant bg-surface-container-low text-on-surface'
-                }`}
+                  }`}
               >
                 <span className="material-symbols-outlined text-[16px]">bolt</span>
                 <span>PIX SPI Instantâneo</span>
@@ -883,11 +796,10 @@ function CheckoutContent() {
               <button
                 type="button"
                 onClick={() => setPaymentMethod('ted')}
-                className={`py-2 px-3 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
-                  paymentMethod === 'ted'
+                className={`py-2 px-3 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${paymentMethod === 'ted'
                     ? 'border-primary bg-primary text-white shadow-sm'
                     : 'border-outline-variant bg-surface-container-low text-on-surface'
-                }`}
+                  }`}
               >
                 <span className="material-symbols-outlined text-[16px]">account_balance</span>
                 <span>TED Judicial / STR</span>
@@ -897,82 +809,43 @@ function CheckoutContent() {
             {/* PIX Details */}
             {paymentMethod === 'pix' && (
               <div className="space-y-3 bg-surface-container-low p-4 rounded-xl border border-outline-variant/30 text-center">
-                {!showQrScanner ? (
-                  <>
-                    <div className="w-36 h-36 mx-auto bg-white p-2 rounded-xl border border-outline-variant/40 flex items-center justify-center shadow-sm">
-                      {pixCopiaCola ? (
-                        <QRCodeSVG value={pixCopiaCola} size={128} level="M" includeMargin />
-                      ) : qrImageUrl ? (
-                        <Image
-                          src={qrImageUrl}
-                          alt="QR Code PIX Escrow"
-                          width={140}
-                          height={140}
-                          quality={100}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-contain img-crisp-qr"
-                        />
-                      ) : (
-                        <div className="text-[11px] text-on-surface-variant font-semibold px-2">
-                          {generatingCharge
-                            ? 'Gerando EMV PIX...'
-                            : 'Entre com sua conta compradora para emitir o QR Code EMV.'}
-                        </div>
-                      )}
+                <div className="w-36 h-36 mx-auto bg-white p-2 rounded-xl border border-outline-variant/40 flex items-center justify-center shadow-sm">
+                  {pixCopiaCola ? (
+                    <QRCodeSVG value={pixCopiaCola} size={128} level="M" includeMargin />
+                  ) : (
+                    <div className="text-[11px] text-on-surface-variant font-semibold px-2">
+                      {generatingCharge
+                        ? 'Gerando EMV PIX...'
+                        : 'Entre com sua conta compradora para emitir o QR Code EMV.'}
                     </div>
-                    <div>
-                      <span className="text-[10px] text-on-surface-variant font-bold uppercase block">
-                        Valor a Transferir para Conta Escrow:
-                      </span>
-                      <span className="text-xl font-extrabold text-primary">
-                        R$ {totalAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                      </span>
-                      {pendingCharge?.txid && (
-                        <span className="text-[10px] font-mono text-on-surface-variant block mt-0.5">
-                          TXID: {pendingCharge.txid}
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleCopyPix}
-                      disabled={!pixCopiaCola}
-                      className="w-full py-2 bg-white hover:bg-surface-container border border-outline-variant text-on-surface font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1 disabled:opacity-50"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">content_copy</span>
-                      <span>{pixCopied ? 'Chave PIX Copiada!' : 'Copiar Código PIX Copia e Cola'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleDownloadQrCode}
-                      disabled={downloadingQr || !qrImageUrl}
-                      className="w-full py-2 bg-white hover:bg-surface-container border border-outline-variant/70 text-on-surface-variant font-bold text-[11px] rounded-lg transition-colors flex items-center justify-center gap-1 disabled:opacity-50"
-                    >
-                      <span className="material-symbols-outlined text-[15px]">download</span>
-                      <span>{downloadingQr ? 'Gerando PNG...' : 'Baixar QR Code PIX (PNG para Teste)'}</span>
-                    </button>
-
-                    {qrDownloadStatus && (
-                      <p className="text-[11px] font-semibold text-secondary">{qrDownloadStatus}</p>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setShowQrScanner(true)}
-                      disabled={confirming || (!isSimulationCheckout && !user)}
-                      className="w-full py-2.5 bg-primary/10 hover:bg-primary/20 border border-primary/30 text-primary font-extrabold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
-                    >
-                      <span className="material-symbols-outlined text-[17px]">qr_code_scanner</span>
-                      <span>Escanear Comprovante PIX (Confirmação Automática)</span>
-                    </button>
-                  </>
-                ) : (
-                  <PixQrScanner
-                    onScanSuccess={handleQrReceiptScanned}
-                    onClose={() => setShowQrScanner(false)}
-                    disabled={confirming}
-                  />
+                  )}
+                </div>
+                <div>
+                  <span className="text-[10px] text-on-surface-variant font-bold uppercase block">
+                    Valor a Transferir para Conta Escrow:
+                  </span>
+                  <span className="text-xl font-extrabold text-primary">
+                    R$ {totalAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  </span>
+                  {pendingCharge?.txid && (
+                    <span className="text-[10px] font-mono text-on-surface-variant block mt-0.5">
+                      TXID: {pendingCharge.txid}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyPix}
+                  disabled={!pixCopiaCola}
+                  className="w-full py-2 bg-white hover:bg-surface-container border border-outline-variant text-on-surface font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-1 disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[16px]">content_copy</span>
+                  <span>{pixCopied ? 'Chave PIX Copiada!' : 'Copiar Código PIX Copia e Cola'}</span>
+                </button>
+                {!isSimulationCheckout && (
+                  <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                    A confirmação do pagamento no Ambiente Original ocorre exclusivamente após a liquidação bancária via webhook autenticado do provedor.
+                  </p>
                 )}
               </div>
             )}
@@ -980,22 +853,16 @@ function CheckoutContent() {
             {/* TED Details */}
             {paymentMethod === 'ted' && (
               <div className="space-y-2 bg-surface-container-low p-4 rounded-xl border border-outline-variant/30 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-on-surface-variant">Banco Liquidante:</span>
-                  <strong>001 - Banco do Brasil / STR BACEN</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-on-surface-variant">Agência / Conta Escrow:</span>
-                  <strong className="font-mono">1800-4 / 92040-1</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-on-surface-variant">Titular:</span>
-                  <strong>Varejista Online Custódia Fiduciária Ltda</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-on-surface-variant">CNPJ Custodiante:</span>
-                  <strong className="font-mono">48.910.420/0001-88</strong>
-                </div>
+                <p className="text-on-surface-variant leading-relaxed">
+                  Liquidação via <strong>TED Judicial / STR BACEN</strong> requer solicitação prévia de guia bancária ao suporte operacional com o código do pedido{orderCode ? ` (${orderCode})` : ''}. Para emissão imediata com conciliação automática, utilize o <strong>PIX Escrow</strong>.
+                </p>
+              </div>
+            )}
+
+            {statusNotice && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2">
+                <span className="material-symbols-outlined text-[16px]">schedule</span>
+                <span>{statusNotice}</span>
               </div>
             )}
 
@@ -1006,28 +873,48 @@ function CheckoutContent() {
               </div>
             )}
 
-            {/* Confirm Payment CTA */}
-            <button
-              type="button"
-              onClick={() => void handleConfirmPayment()}
-              disabled={confirming || loadingLot || generatingCharge || (!isSimulationCheckout && !user)}
-              className="w-full py-3.5 bg-secondary hover:bg-secondary-container text-white hover:text-on-secondary-container font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {loadingLot || generatingCharge ? (
-                <span>Gerando cobrança fiduciária Escrow...</span>
-              ) : confirming ? (
-                <span>Confirmando operação...</span>
-              ) : (
-                <>
-                  <span className="material-symbols-outlined text-[18px]">verified_user</span>
+            {isSimulationCheckout ? (
+              <button
+                type="button"
+                onClick={handleSimulateConfirmation}
+                disabled={confirming || loadingLot || generatingCharge}
+                className="w-full py-3.5 bg-secondary hover:bg-secondary-container text-white hover:text-on-secondary-container font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {confirming ? (
+                  <span>Simulando operação...</span>
+                ) : (
+                  <>
+                    <span className="material-symbols-outlined text-[18px]">verified_user</span>
+                    <span>Simular Confirmação Escrow (Modelo)</span>
+                  </>
+                )}
+              </button>
+            ) : (
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => void handleCheckPaymentStatus()}
+                  disabled={checkingStatus || loadingLot || generatingCharge || !user || !pendingCharge?.orderIds?.length}
+                  className="w-full py-3 bg-secondary hover:bg-secondary-container text-white hover:text-on-secondary-container font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[18px]">sync</span>
                   <span>
-                    {isSimulationCheckout
-                      ? 'Simular Confirmação Escrow (Modelo)'
-                      : 'Confirmar Depósito e Homologar Arremate'}
+                    {generatingCharge
+                      ? 'Gerando cobrança PIX Escrow...'
+                      : checkingStatus
+                        ? 'Consultando provedor...'
+                        : 'Verificar Status do Pagamento'}
                   </span>
-                </>
-              )}
-            </button>
+                </button>
+                <Link
+                  href="/pedidos"
+                  className="w-full py-3 bg-primary hover:bg-primary-container text-white font-extrabold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-2"
+                >
+                  <span className="material-symbols-outlined text-[18px]">receipt_long</span>
+                  <span>Acompanhar Status em Meus Pedidos</span>
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       )}

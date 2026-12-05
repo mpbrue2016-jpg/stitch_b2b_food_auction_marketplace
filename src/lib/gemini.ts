@@ -6,13 +6,13 @@ const apiKey = process.env.GEMINI_API_KEY || '';
 
 export const genAI = apiKey
   ? new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
       },
-    })
+    },
+  })
   : null;
 
 async function fetchLiveMarketContext(): Promise<{
@@ -48,18 +48,18 @@ async function fetchLiveMarketContext(): Promise<{
     const catalogSummary =
       lots.length > 0
         ? lots
-            .map(
-              (l) =>
-                `${l.codigoLote} (${l.produto.titulo} | Lance R$ ${l.lanceAtual.toLocaleString('pt-BR')} | R$ ${l.precoUnitarioAtual.toFixed(2)}/un | Validade ${l.produto.diasRestantesValidade}d | Margem ${l.margemEstimadaRevenda}%)`
-            )
-            .join('\n- ')
+          .map(
+            (l) =>
+              `${l.codigoLote} (${l.produto.titulo} | Lance R$ ${l.lanceAtual.toLocaleString('pt-BR')} | R$ ${l.precoUnitarioAtual.toFixed(2)}/un | Validade ${l.produto.diasRestantesValidade}d | Margem ${l.margemEstimadaRevenda}%)`
+          )
+          .join('\n- ')
         : 'Nenhum pregão ativo no momento.';
 
     const takeRateSummary =
       rulesData && rulesData.length > 0
         ? rulesData
-            .map((r) => `${r.nome_modalidade}: ${Number(r.percentual_padrao).toFixed(2)}%`)
-            .join(' | ')
+          .map((r) => `${r.nome_modalidade}: ${Number(r.percentual_padrao).toFixed(2)}%`)
+          .join(' | ')
         : 'Padrão leilão: 6.00%';
 
     return { catalogSummary, takeRateSummary };
@@ -81,8 +81,10 @@ export async function askGeminiB2B(prompt: string): Promise<string> {
 
   const { catalogSummary, takeRateSummary } = await fetchLiveMarketContext();
 
+  const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+
   const response = await genAI.models.generateContent({
-    model: 'gemini-4-hydrogen',
+    model,
     contents: prompt,
     config: {
       systemInstruction: `Você é o Assistente Especialista B2B em Alimentos, Cerealista, Hortifruti e Higiene e Limpeza do Varejista Online.

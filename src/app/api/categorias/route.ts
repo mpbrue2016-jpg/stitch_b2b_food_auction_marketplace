@@ -77,11 +77,11 @@ export async function GET(req: NextRequest) {
         envMode === 'modelo'
           ? countDemoCategories()
           : DEMO_CATEGORIES.map((c) => ({
-              ...c,
-              totalLotes: 0,
-              subcategorias: getDefaultSubcategories(c.id, c.slug),
-              isDemo: false,
-            })),
+            ...c,
+            totalLotes: 0,
+            subcategorias: getDefaultSubcategories(c.id, c.slug),
+            isDemo: false,
+          })),
     });
   }
 
@@ -104,11 +104,11 @@ export async function GET(req: NextRequest) {
             envMode === 'modelo'
               ? countDemoCategories()
               : DEMO_CATEGORIES.map((c) => ({
-                  ...c,
-                  totalLotes: 0,
-                  subcategorias: getDefaultSubcategories(c.id, c.slug),
-                  isDemo: false,
-                })),
+                ...c,
+                totalLotes: 0,
+                subcategorias: getDefaultSubcategories(c.id, c.slug),
+                isDemo: false,
+              })),
         });
       }
       return NextResponse.json({ error: error.message, categories: [] }, { status: 500 });
@@ -140,11 +140,11 @@ export async function GET(req: NextRequest) {
           envMode === 'modelo'
             ? countDemoCategories()
             : DEMO_CATEGORIES.map((c) => ({
-                ...c,
-                totalLotes: 0,
-                subcategorias: getDefaultSubcategories(c.id, c.slug),
-                isDemo: false,
-              })),
+              ...c,
+              totalLotes: 0,
+              subcategorias: getDefaultSubcategories(c.id, c.slug),
+              isDemo: false,
+            })),
         env: envMode,
       });
     }
@@ -185,11 +185,11 @@ export async function GET(req: NextRequest) {
         envMode === 'modelo'
           ? countDemoCategories()
           : DEMO_CATEGORIES.map((c) => ({
-              ...c,
-              totalLotes: 0,
-              subcategorias: getDefaultSubcategories(c.id, c.slug),
-              isDemo: false,
-            })),
+            ...c,
+            totalLotes: 0,
+            subcategorias: getDefaultSubcategories(c.id, c.slug),
+            isDemo: false,
+          })),
     });
   }
 }

@@ -166,8 +166,8 @@ export function buildSessionFallbackProfile(user: User): UserProfile {
       cep: meta.cep || '',
       logradouro: meta.logradouro || '',
     },
-    limiteCreditoEscrow: safeRole === 'comprador' ? 50000 : 0,
-    statusAprovacao: 'aprovado',
+    limiteCreditoEscrow: 0,
+    statusAprovacao: isSoleAdminAccount ? 'aprovado' : 'em_analise',
     dataCadastro: user.created_at || new Date().toISOString(),
   };
 }
