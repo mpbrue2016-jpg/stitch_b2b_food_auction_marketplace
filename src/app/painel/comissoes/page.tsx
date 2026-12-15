@@ -206,94 +206,144 @@ export default function PainelComissoesPage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead className="bg-surface-container-low text-on-surface-variant uppercase font-bold text-[10px]">
-              <tr>
-                <th className="p-3">Pedido</th>
-                <th className="p-3">Lote / Descrição</th>
-                <th className="p-3">Comprador</th>
-                <th className="p-3">Fornecedor</th>
-                <th className="p-3">Valor Bruto</th>
-                <th className="p-3">Taxa (%)</th>
-                <th className="p-3">Comissão Plataforma</th>
-                <th className="p-3">Repasse Líquido</th>
-                <th className="p-3">Custódia</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-container">
-              {loading ? (
+          <div className="md:hidden space-y-3">
+            {loading ? (
+              <div className="p-6 text-center text-on-surface-variant">
+                Carregando transações conciliadas...
+              </div>
+            ) : visibleOrders.length === 0 ? (
+              <div className="p-6 text-center text-on-surface-variant">
+                Nenhuma transação registrada para apuração de comissão ainda.
+              </div>
+            ) : (
+              visibleOrders.map((order) => (
+                <div
+                  key={order.id}
+                  className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/25 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {(isDemoMode || order.isDemo) && <DemoBadge compact />}
+                      <span className="font-mono font-bold text-primary">{order.codigoPedido}</span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-surface-container text-[10px] font-bold uppercase">
+                      {order.statusPagamento}
+                    </span>
+                  </div>
+                  <Link href={`/leiloes/${order.loteId}`} className="font-bold text-on-surface block hover:text-primary">
+                    {order.tituloLote}
+                  </Link>
+                  <p className="text-[11px] text-on-surface-variant">
+                    {order.compradorNome} → {order.fornecedorNome}
+                  </p>
+                  <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
+                    <div>
+                      <span className="text-on-surface-variant block">Bruto</span>
+                      <strong>R$ {order.valorTotalArremate.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
+                    </div>
+                    <div>
+                      <span className="text-on-surface-variant block">Comissão ({order.percentualComissao}%)</span>
+                      <strong className="text-secondary">
+                        R$ {order.valorComissaoPlataforma.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-on-surface-variant block">Líquido</span>
+                      <strong>R$ {order.valorRepasseLiquidoFornecedor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="bg-surface-container-low text-on-surface-variant uppercase font-bold text-[10px]">
                 <tr>
-                  <td colSpan={9} className="p-6 text-center text-on-surface-variant">
-                    Carregando transações conciliadas...
-                  </td>
+                  <th className="p-3">Pedido</th>
+                  <th className="p-3">Lote / Descrição</th>
+                  <th className="p-3">Comprador</th>
+                  <th className="p-3">Fornecedor</th>
+                  <th className="p-3">Valor Bruto</th>
+                  <th className="p-3">Taxa (%)</th>
+                  <th className="p-3">Comissão Plataforma</th>
+                  <th className="p-3">Repasse Líquido</th>
+                  <th className="p-3">Custódia</th>
                 </tr>
-              ) : visibleOrders.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="p-6 text-center text-on-surface-variant">
-                    Nenhuma transação registrada para apuração de comissão ainda.
-                  </td>
-                </tr>
-              ) : (
-                visibleOrders.map((order) => (
-                  <tr key={order.id} className="hover:bg-surface-container-low/50">
-                    <td className="p-3 font-mono font-bold text-primary">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {(isDemoMode || order.isDemo) && <DemoBadge compact />}
-                        <span>{order.codigoPedido}</span>
-                      </div>
-                    </td>
-                    <td className="p-3 font-medium text-on-surface">
-                      <Link href={`/leiloes/${order.loteId}`} className="hover:text-primary transition-colors">
-                        {order.tituloLote}
-                      </Link>
-                    </td>
-                    <td className="p-3 text-on-surface-variant">{order.compradorNome}</td>
-                    <td className="p-3 text-on-surface-variant">{order.fornecedorNome}</td>
-                    <td className="p-3 font-extrabold text-on-surface">
-                      R$ {order.valorTotalArremate.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="p-3 font-extrabold text-primary">{order.percentualComissao}%</td>
-                    <td className="p-3 font-extrabold text-secondary">
-                      R$ {order.valorComissaoPlataforma.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="p-3 font-extrabold text-on-surface">
-                      R$ {order.valorRepasseLiquidoFornecedor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="p-3">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                          order.statusPagamento === 'em_custodia_escrow'
-                            ? 'bg-primary-fixed text-on-primary-fixed'
-                            : order.statusPagamento === 'em_disputa'
-                            ? 'bg-tertiary-fixed text-on-tertiary-fixed'
-                            : order.statusPagamento === 'estornado'
-                            ? 'bg-error-container text-on-error-container'
-                            : order.statusPagamento === 'aguardando_pagamento'
-                            ? 'bg-surface-container-high text-on-surface'
-                            : 'bg-secondary-fixed text-on-secondary-fixed'
-                        }`}
-                      >
-                        {order.statusPagamento === 'em_custodia_escrow'
-                          ? 'Retido Escrow'
-                          : order.statusPagamento === 'em_disputa'
-                          ? 'Em Disputa'
-                          : order.statusPagamento === 'estornado'
-                          ? 'Estornado'
-                          : order.statusPagamento === 'aguardando_pagamento'
-                          ? 'Aguardando PIX'
-                          : order.statusPagamento === 'repasse_liquidado_d0'
-                          ? 'Repasse confirmado'
-                          : 'Status registrado'}
-                      </span>
+              </thead>
+              <tbody className="divide-y divide-surface-container">
+                {loading ? (
+                  <tr>
+                    <td colSpan={9} className="p-6 text-center text-on-surface-variant">
+                      Carregando transações conciliadas...
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : visibleOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="p-6 text-center text-on-surface-variant">
+                      Nenhuma transação registrada para apuração de comissão ainda.
+                    </td>
+                  </tr>
+                ) : (
+                  visibleOrders.map((order) => (
+                    <tr key={order.id} className="hover:bg-surface-container-low/50">
+                      <td className="p-3 font-mono font-bold text-primary">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {(isDemoMode || order.isDemo) && <DemoBadge compact />}
+                          <span>{order.codigoPedido}</span>
+                        </div>
+                      </td>
+                      <td className="p-3 font-medium text-on-surface">
+                        <Link href={`/leiloes/${order.loteId}`} className="hover:text-primary transition-colors">
+                          {order.tituloLote}
+                        </Link>
+                      </td>
+                      <td className="p-3 text-on-surface-variant">{order.compradorNome}</td>
+                      <td className="p-3 text-on-surface-variant">{order.fornecedorNome}</td>
+                      <td className="p-3 font-extrabold text-on-surface">
+                        R$ {order.valorTotalArremate.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="p-3 font-extrabold text-primary">{order.percentualComissao}%</td>
+                      <td className="p-3 font-extrabold text-secondary">
+                        R$ {order.valorComissaoPlataforma.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="p-3 font-extrabold text-on-surface">
+                        R$ {order.valorRepasseLiquidoFornecedor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="p-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${order.statusPagamento === 'em_custodia_escrow'
+                              ? 'bg-primary-fixed text-on-primary-fixed'
+                              : order.statusPagamento === 'em_disputa'
+                                ? 'bg-tertiary-fixed text-on-tertiary-fixed'
+                                : order.statusPagamento === 'estornado'
+                                  ? 'bg-error-container text-on-error-container'
+                                  : order.statusPagamento === 'aguardando_pagamento'
+                                    ? 'bg-surface-container-high text-on-surface'
+                                    : 'bg-secondary-fixed text-on-secondary-fixed'
+                            }`}
+                        >
+                          {order.statusPagamento === 'em_custodia_escrow'
+                            ? 'Retido Escrow'
+                            : order.statusPagamento === 'em_disputa'
+                              ? 'Em Disputa'
+                              : order.statusPagamento === 'estornado'
+                                ? 'Estornado'
+                                : order.statusPagamento === 'aguardando_pagamento'
+                                  ? 'Aguardando PIX'
+                                  : order.statusPagamento === 'repasse_liquidado_d0'
+                                    ? 'Repasse confirmado'
+                                    : 'Status registrado'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
-    </div>
-  );
+      );
 }

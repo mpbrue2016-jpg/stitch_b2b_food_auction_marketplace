@@ -12,6 +12,15 @@ import {
 } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 
+interface ReadinessFlags {
+  webhookSecretConfigured: boolean;
+  pixEscrowKeyConfigured: boolean;
+  geminiConfigured: boolean;
+  adminExclusivePasswordConfigured: boolean;
+  adminMasterEnvConfigured: boolean;
+  gtinProviderConfigured: boolean;
+}
+
 interface ConnectionCheckResult {
   status: 'checking' | 'connected' | 'degraded' | 'disconnected';
   clientConfigured: boolean;
@@ -24,6 +33,7 @@ interface ConnectionCheckResult {
   adminKeyConfigured: boolean | null;
   schemaReady: boolean | null;
   schemaNote: string | null;
+  readiness: ReadinessFlags | null;
   errorMessage: string | null;
   checkedAt: string | null;
 }
@@ -40,6 +50,7 @@ const INITIAL_STATE: ConnectionCheckResult = {
   adminKeyConfigured: null,
   schemaReady: null,
   schemaNote: null,
+  readiness: null,
   errorMessage: null,
   checkedAt: null,
 };
@@ -87,6 +98,7 @@ export function AdminConnectionChecker() {
       let adminKeyConfigured: boolean | null = null;
       let schemaReady: boolean | null = null;
       let schemaNote: string | null = null;
+      let readiness: ReadinessFlags | null = null;
 
       if (healthRes && healthRes.ok) {
         const hJson = await healthRes.json().catch(() => null);
@@ -95,6 +107,9 @@ export function AdminConnectionChecker() {
           adminKeyConfigured = Boolean(hJson.adminKeyConfigured);
           schemaReady = Boolean(hJson.schemaReady);
           schemaNote = typeof hJson.schemaMessage === 'string' ? hJson.schemaMessage : null;
+          if (hJson.readiness && typeof hJson.readiness === 'object') {
+            readiness = hJson.readiness as ReadinessFlags;
+          }
         }
       }
 
@@ -117,6 +132,7 @@ export function AdminConnectionChecker() {
         adminKeyConfigured,
         schemaReady,
         schemaNote,
+        readiness,
         errorMessage: dbRes.error ? dbRes.error.message : null,
         checkedAt: new Date().toLocaleTimeString('pt-BR'),
       });
@@ -263,6 +279,40 @@ export function AdminConnectionChecker() {
           </p>
         </div>
       </div>
+
+      {result.readiness && (
+        <div className="pt-2 border-t border-surface-container space-y-2">
+          <p className="text-[11px] font-bold uppercase text-on-surface-variant">
+            Checklist de Variáveis de Produção
+          </p>
+          <div className="flex flex-wrap gap-2 text-[11px]">
+            {[
+              { label: 'PIX Escrow Key', ok: result.readiness.pixEscrowKeyConfigured },
+              { label: 'Webhook Secret', ok: result.readiness.webhookSecretConfigured },
+              { label: 'Admin Env (Email/CPF)', ok: result.readiness.adminMasterEnvConfigured },
+              { label: 'Cofre Admin Password', ok: result.readiness.adminExclusivePasswordConfigured },
+              { label: 'Gemini AI Key', ok: result.readiness.geminiConfigured },
+              { label: 'Provedor GTIN', ok: result.readiness.gtinProviderConfigured },
+            ].map((item) => (
+              <span
+                key={item.label}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-semibold ${
+                  item.ok
+                    ? 'bg-secondary-fixed/50 text-on-secondary-fixed border-secondary/30'
+                    : 'bg-amber-50 text-amber-900 border-amber-200'
+                }`}
+              >
+                {item.ok ? (
+                  <CheckCircle2 className="w-3 h-3 text-secondary" />
+                ) : (
+                  <AlertTriangle className="w-3 h-3 text-amber-600" />
+                )}
+                <span>{item.label}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

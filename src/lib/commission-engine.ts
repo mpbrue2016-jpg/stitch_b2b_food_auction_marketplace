@@ -1,4 +1,4 @@
-import { EscrowOrder } from './types';
+import type { EscrowOrder } from './types';
 
 export interface SplitCalculationResult {
   valorBrutoTotal: number;

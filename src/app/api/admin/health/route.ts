@@ -57,6 +57,20 @@ export async function GET() {
       latencyMs,
       categoriesCount: count ?? 0,
       checkedAt: new Date().toISOString(),
+      readiness: {
+        webhookSecretConfigured: Boolean(process.env.PAYMENT_WEBHOOK_SECRET?.trim()),
+        pixEscrowKeyConfigured: Boolean(process.env.PIX_ESCROW_KEY?.trim()),
+        geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        adminExclusivePasswordConfigured: Boolean(process.env.ADMIN_EXCLUSIVE_PASSWORD?.trim()),
+        adminMasterEnvConfigured: Boolean(
+          process.env.ADMIN_MASTER_EMAIL?.trim() && process.env.ADMIN_MASTER_CPF?.trim()
+        ),
+        gtinProviderConfigured: Boolean(
+          process.env.OSCBR_API_TOKEN?.trim() ||
+            process.env.SI5_API_TOKEN?.trim() ||
+            process.env.KODEBAR_API_KEY?.trim()
+        ),
+      },
     });
   } catch (err) {
     console.error('Erro em GET /api/admin/health:', err);

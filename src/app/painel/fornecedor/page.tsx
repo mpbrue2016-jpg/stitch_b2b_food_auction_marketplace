@@ -427,329 +427,469 @@ export default function PainelFornecedorPage() {
           })}
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-surface-container-low text-on-surface-variant uppercase font-bold text-[10px]">
-              <tr>
-                <th className="p-3">Código</th>
-                <th className="p-3">Produto / SKU</th>
-                <th className="p-3">Volume</th>
-                <th className="p-3">Validade (Shelf Life)</th>
-                <th className="p-3">Lance Atual</th>
-                <th className="p-3">Status</th>
-                <th className="p-3">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-container">
-              {(() => {
-                const selectedCatObj = categories.find(
-                  (c) => c.id === selectedSegment || c.slug === selectedSegment
+          <div className="md:hidden space-y-3 text-xs">
+            {(() => {
+              const selectedCatObj = categories.find(
+                (c) => c.id === selectedSegment || c.slug === selectedSegment
+              );
+              const visibleSupplierLots = supplierLots.filter((l) => {
+                if (selectedSegment === 'todos') return true;
+                return (
+                  l.produto.categoriaId === selectedSegment ||
+                  (selectedCatObj &&
+                    (l.produto.categoriaId === selectedCatObj.id ||
+                      l.produto.categoriaId === selectedCatObj.slug))
                 );
-                const visibleSupplierLots = supplierLots.filter((l) => {
-                  if (selectedSegment === 'todos') return true;
-                  return (
-                    l.produto.categoriaId === selectedSegment ||
-                    (selectedCatObj &&
-                      (l.produto.categoriaId === selectedCatObj.id ||
-                        l.produto.categoriaId === selectedCatObj.slug))
-                  );
-                });
-
-                if (loading) {
-                  return (
-                    <tr>
-                      <td colSpan={7} className="p-6 text-center text-on-surface-variant">
-                        Carregando lotes cadastrados...
-                      </td>
-                    </tr>
-                  );
-                }
-
-                if (visibleSupplierLots.length === 0) {
-                  return (
-                    <tr>
-                      <td colSpan={7} className="p-8 text-center text-on-surface-variant">
-                        Você ainda não publicou lotes reais no Ambiente Original.{' '}
-                        <Link href="/produtos/novo" className="text-primary font-bold hover:underline">
-                          Publicar primeiro lote agora
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                }
-
-                return visibleSupplierLots.map((lot) => {
-                  const catName =
-                    categories.find(
-                      (c) => c.id === lot.produto.categoriaId || c.slug === lot.produto.categoriaId
-                    )?.nome || 'Geral B2B';
-                  const isHomologado = lot.status === 'homologado';
-                  const isEncerrado = lot.status === 'encerrado';
-                  return (
-                    <tr key={lot.id} className="hover:bg-surface-container-low/50">
-                      <td className="p-3 font-mono font-bold text-primary">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {(isDemoMode || lot.isDemo) && <DemoBadge compact />}
-                          <span>{lot.codigoLote}</span>
-                        </div>
-                      </td>
-                      <td className="p-3">
-                        <span className="font-bold text-on-surface block">{lot.produto.titulo}</span>
-                        <span className="text-[10px] text-on-surface-variant block">
-                          {catName} • GTIN: {lot.produto.gtinEan}
-                        </span>
-                      </td>
-                      <td className="p-3 font-medium text-on-surface">
-                        {lot.produto.totalCaixas} cxs ({lot.produto.paletes} paletes)
-                      </td>
-                      <td className="p-3">
-                        <span className="font-bold text-on-surface">{lot.produto.dataValidade}</span>
-                        <span className="text-[10px] text-secondary block font-semibold">
-                          {lot.produto.diasRestantesValidade} dias restantes
-                        </span>
-                      </td>
-                      <td className="p-3 font-extrabold text-primary text-sm">
-                        R$ {lot.lanceAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                        <span className="text-[10px] text-on-surface-variant font-normal block">
-                          {lot.totalLances} lance(s)
-                        </span>
-                      </td>
-                      <td className="p-3">
-                        <span
-                          className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${isHomologado
-                            ? 'bg-secondary-fixed text-on-secondary-fixed'
-                            : isEncerrado
-                              ? 'bg-surface-container-high text-outline'
-                              : 'bg-primary-fixed text-on-primary-fixed'
-                            }`}
+              });
+              if (loading) {
+                return <p className="py-6 text-center text-on-surface-variant">Carregando lotes cadastrados...</p>;
+              }
+              if (visibleSupplierLots.length === 0) {
+                return (
+                  <p className="py-6 text-center text-on-surface-variant">
+                    Nenhum lote cadastrado neste segmento.{' '}
+                    <Link href="/produtos/novo" className="text-primary font-bold hover:underline">
+                      Publicar primeiro lote
+                    </Link>
+                  </p>
+                );
+              }
+              return visibleSupplierLots.map((lot) => {
+                const isHomologado = lot.status === 'homologado';
+                const isEncerrado = lot.status === 'encerrado';
+                return (
+                  <div
+                    key={lot.id}
+                    className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/25 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-primary">{lot.codigoLote}</span>
+                      <span className="px-2 py-0.5 rounded bg-surface-container text-[10px] font-bold uppercase">
+                        {lot.status}
+                      </span>
+                    </div>
+                    <p className="font-bold text-on-surface">{lot.produto.titulo}</p>
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-on-surface-variant block">Lance Atual</span>
+                        <strong className="text-primary">
+                          R$ {lot.lanceAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-on-surface-variant block">Volume / Validade</span>
+                        <strong>
+                          {lot.produto.totalCaixas} cxs • {lot.produto.diasRestantesValidade}d
+                        </strong>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <Link
+                        href={`/leiloes/${lot.id}`}
+                        className="px-2.5 py-1 rounded-lg bg-primary text-white font-bold text-[11px]"
+                      >
+                        Monitorar
+                      </Link>
+                      {!isHomologado && !isDemoMode && (
+                        <Link
+                          href={`/produtos/${lot.id}/editar`}
+                          className="px-2.5 py-1 rounded-lg bg-surface-container font-bold text-[11px]"
                         >
-                          {lot.status}
-                        </span>
-                      </td>
-                      <td className="p-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Link
-                            href={`/leiloes/${lot.id}`}
-                            className="px-2.5 py-1 rounded-lg bg-primary hover:bg-primary-container text-white font-bold text-[11px] inline-block transition-colors"
+                          Editar
+                        </Link>
+                      )}
+                      {!isHomologado && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={updatingLotId === lot.id}
+                            onClick={() => void handleLotAction(lot, 'extend_auction', 24)}
+                            className="px-2.5 py-1 rounded-lg bg-surface-container text-primary font-bold text-[11px] disabled:opacity-50"
                           >
-                            Monitorar
-                          </Link>
-                          {!isHomologado && (
-                            <>
-                              {!isDemoMode && (
-                                <Link
-                                  href={`/produtos/${lot.id}/editar`}
-                                  className="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-bold text-[11px] inline-block transition-colors"
-                                >
-                                  Editar
-                                </Link>
-                              )}
-                              <button
-                                type="button"
-                                disabled={updatingLotId === lot.id}
-                                onClick={() => void handleLotAction(lot, 'extend_auction', 24)}
-                                className="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-bold text-[11px] disabled:opacity-50"
-                              >
-                                +24h
-                              </button>
-                              {isEncerrado ? (
-                                <button
-                                  type="button"
-                                  disabled={updatingLotId === lot.id}
-                                  onClick={() => void handleLotAction(lot, 'reactivate_auction')}
-                                  className="px-2.5 py-1 rounded-lg bg-secondary hover:bg-secondary-container text-white hover:text-on-secondary-container font-bold text-[11px] disabled:opacity-50"
-                                >
-                                  Reativar
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={updatingLotId === lot.id}
-                                  onClick={() => void handleLotAction(lot, 'close_auction')}
-                                  className="px-2.5 py-1 rounded-lg bg-error-container/70 hover:bg-error-container text-on-error-container font-bold text-[11px] disabled:opacity-50"
-                                >
-                                  Encerrar
-                                </button>
-                              )}
-                            </>
+                            +24h
+                          </button>
+                          {isEncerrado ? (
+                            <button
+                              type="button"
+                              disabled={updatingLotId === lot.id}
+                              onClick={() => void handleLotAction(lot, 'reactivate_auction')}
+                              className="px-2.5 py-1 rounded-lg bg-secondary text-white font-bold text-[11px] disabled:opacity-50"
+                            >
+                              Reativar
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={updatingLotId === lot.id}
+                              onClick={() => void handleLotAction(lot, 'close_auction')}
+                              className="px-2.5 py-1 rounded-lg bg-error-container text-on-error-container font-bold text-[11px] disabled:opacity-50"
+                            >
+                              Encerrar
+                            </button>
                           )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                });
-              })()}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Agenda de Retiradas FOB & Pedidos Escrow */}
-      <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline-variant/30 shadow-sm space-y-4 text-xs">
-        <div className="flex items-center justify-between border-b border-surface-container pb-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="font-extrabold text-base text-on-surface flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary text-[20px]">local_shipping</span>
-              Agenda de Retiradas FOB &amp; Pedidos Escrow
-            </h3>
-            {isDemoMode && <DemoBadge compact />}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              });
+            })()}
           </div>
-          <Link href="/pedidos" className="text-xs text-primary font-bold hover:underline">
-            Ver histórico completo
-          </Link>
-        </div>
 
-        {orders.length === 0 ? (
-          <p className="text-on-surface-variant py-6 text-center">
-            Nenhum pedido Escrow ou agendamento de doca registrado para seus lotes ainda.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-xs text-left">
               <thead className="bg-surface-container-low text-on-surface-variant uppercase font-bold text-[10px]">
                 <tr>
-                  <th className="p-3">Pedido</th>
-                  <th className="p-3">Lote / Comprador</th>
-                  <th className="p-3">Repasse Líquido</th>
-                  <th className="p-3">Status Escrow</th>
-                  <th className="p-3">Doca &amp; Veículo Agendado</th>
+                  <th className="p-3">Código</th>
+                  <th className="p-3">Produto / SKU</th>
+                  <th className="p-3">Volume</th>
+                  <th className="p-3">Validade (Shelf Life)</th>
+                  <th className="p-3">Lance Atual</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-container">
-                {orders.map((order) => {
-                  const apt = appointments.find(
-                    (a) => a.pedidoId === order.codigoPedido || a.pedidoId === order.id
+                {(() => {
+                  const selectedCatObj = categories.find(
+                    (c) => c.id === selectedSegment || c.slug === selectedSegment
                   );
-                  return (
-                    <tr key={order.id} className="hover:bg-surface-container-low/50">
-                      <td className="p-3 font-mono font-bold text-primary">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {(isDemoMode || order.isDemo) && <DemoBadge compact />}
-                          <span>{order.codigoPedido}</span>
-                        </div>
-                      </td>
-                      <td className="p-3">
-                        <strong className="text-on-surface block">{order.tituloLote}</strong>
-                        <span className="text-[10px] text-on-surface-variant">
-                          Comprador: {order.compradorNome}
-                        </span>
-                      </td>
-                      <td className="p-3 font-extrabold text-secondary">
-                        R$ {order.valorRepasseLiquidoFornecedor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                      </td>
-                      <td className="p-3">
-                        <span
-                          className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${order.statusPagamento === 'repasse_liquidado_d0'
-                            ? 'bg-secondary-fixed text-on-secondary-fixed'
-                            : order.statusPagamento === 'em_custodia_escrow'
-                              ? 'bg-primary-fixed text-on-primary-fixed'
-                              : order.statusPagamento === 'em_disputa'
-                                ? 'bg-tertiary-fixed text-on-tertiary-fixed'
-                                : order.statusPagamento === 'estornado'
-                                  ? 'bg-error-container text-on-error-container'
-                                  : 'bg-surface-container-high text-on-surface'
-                            }`}
-                        >
-                          {order.statusPagamento}
-                        </span>
-                      </td>
-                      <td className="p-3 text-on-surface-variant">
-                        {apt ? (
-                          <div className="space-y-1.5">
-                            <div>
-                              <strong className="text-on-surface block">
-                                {apt.docaNumero} • {apt.dataAgendada} ({apt.janelaHoraria})
-                              </strong>
-                              <span className="text-[10px] font-mono block">
-                                Placa {apt.placaVeiculo} • {apt.motoristaNome} • {apt.passeEntradaHash}
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="px-2 py-0.5 rounded bg-surface-container text-[10px] font-bold uppercase text-primary">
-                                WMS: {apt.status.replace('_', ' ')}
-                              </span>
-                              {apt.status === 'agendado' && (
-                                <button
-                                  type="button"
-                                  disabled={updatingDockId === apt.id}
-                                  onClick={() => void handleAdvanceDockStatus(apt, 'em_doca')}
-                                  className="px-2 py-0.5 rounded bg-primary text-white text-[10px] font-bold disabled:opacity-50"
-                                >
-                                  Check-in Doca
-                                </button>
-                              )}
-                              {apt.status === 'em_doca' && (
-                                <button
-                                  type="button"
-                                  disabled={updatingDockId === apt.id}
-                                  onClick={() => void handleAdvanceDockStatus(apt, 'conferido_cega')}
-                                  className="px-2 py-0.5 rounded bg-primary text-white text-[10px] font-bold disabled:opacity-50"
-                                >
-                                  Conferência Cega
-                                </button>
-                              )}
-                              {apt.status === 'conferido_cega' && (
-                                <button
-                                  type="button"
-                                  disabled={updatingDockId === apt.id}
-                                  onClick={() => void handleAdvanceDockStatus(apt, 'liberado')}
-                                  className="px-2 py-0.5 rounded bg-secondary text-white text-[10px] font-bold disabled:opacity-50"
-                                >
-                                  Liberar Portaria
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ) : (
-                          <span>{order.docaAgendada || 'Aguardando agendamento pelo comprador'}</span>
-                        )}
-                        <div className="pt-1.5">
-                          <Link
-                            href={`/pedidos?orderId=${encodeURIComponent(order.id)}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-outline-variant/40 text-primary font-bold text-[10px] hover:bg-surface-container"
-                          >
-                            <span className="material-symbols-outlined text-[13px]">receipt_long</span>
-                            <span>NF-e / DANFE &amp; Termo</span>
+                  const visibleSupplierLots = supplierLots.filter((l) => {
+                    if (selectedSegment === 'todos') return true;
+                    return (
+                      l.produto.categoriaId === selectedSegment ||
+                      (selectedCatObj &&
+                        (l.produto.categoriaId === selectedCatObj.id ||
+                          l.produto.categoriaId === selectedCatObj.slug))
+                    );
+                  });
+
+                  if (loading) {
+                    return (
+                      <tr>
+                        <td colSpan={7} className="p-6 text-center text-on-surface-variant">
+                          Carregando lotes cadastrados...
+                        </td>
+                      </tr>
+                    );
+                  }
+
+                  if (visibleSupplierLots.length === 0) {
+                    return (
+                      <tr>
+                        <td colSpan={7} className="p-8 text-center text-on-surface-variant">
+                          Você ainda não publicou lotes reais no Ambiente Original.{' '}
+                          <Link href="/produtos/novo" className="text-primary font-bold hover:underline">
+                            Publicar primeiro lote agora
                           </Link>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                        </td>
+                      </tr>
+                    );
+                  }
+
+                  return visibleSupplierLots.map((lot) => {
+                    const catName =
+                      categories.find(
+                        (c) => c.id === lot.produto.categoriaId || c.slug === lot.produto.categoriaId
+                      )?.nome || 'Geral B2B';
+                    const isHomologado = lot.status === 'homologado';
+                    const isEncerrado = lot.status === 'encerrado';
+                    return (
+                      <tr key={lot.id} className="hover:bg-surface-container-low/50">
+                        <td className="p-3 font-mono font-bold text-primary">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {(isDemoMode || lot.isDemo) && <DemoBadge compact />}
+                            <span>{lot.codigoLote}</span>
+                          </div>
+                        </td>
+                        <td className="p-3">
+                          <span className="font-bold text-on-surface block">{lot.produto.titulo}</span>
+                          <span className="text-[10px] text-on-surface-variant block">
+                            {catName} • GTIN: {lot.produto.gtinEan}
+                          </span>
+                        </td>
+                        <td className="p-3 font-medium text-on-surface">
+                          {lot.produto.totalCaixas} cxs ({lot.produto.paletes} paletes)
+                        </td>
+                        <td className="p-3">
+                          <span className="font-bold text-on-surface">{lot.produto.dataValidade}</span>
+                          <span className="text-[10px] text-secondary block font-semibold">
+                            {lot.produto.diasRestantesValidade} dias restantes
+                          </span>
+                        </td>
+                        <td className="p-3 font-extrabold text-primary text-sm">
+                          R$ {lot.lanceAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                          <span className="text-[10px] text-on-surface-variant font-normal block">
+                            {lot.totalLances} lance(s)
+                          </span>
+                        </td>
+                        <td className="p-3">
+                          <span
+                            className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${isHomologado
+                              ? 'bg-secondary-fixed text-on-secondary-fixed'
+                              : isEncerrado
+                                ? 'bg-surface-container-high text-outline'
+                                : 'bg-primary-fixed text-on-primary-fixed'
+                              }`}
+                          >
+                            {lot.status}
+                          </span>
+                        </td>
+                        <td className="p-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              href={`/leiloes/${lot.id}`}
+                              className="px-2.5 py-1 rounded-lg bg-primary hover:bg-primary-container text-white font-bold text-[11px] inline-block transition-colors"
+                            >
+                              Monitorar
+                            </Link>
+                            {!isHomologado && (
+                              <>
+                                {!isDemoMode && (
+                                  <Link
+                                    href={`/produtos/${lot.id}/editar`}
+                                    className="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-bold text-[11px] inline-block transition-colors"
+                                  >
+                                    Editar
+                                  </Link>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={updatingLotId === lot.id}
+                                  onClick={() => void handleLotAction(lot, 'extend_auction', 24)}
+                                  className="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-bold text-[11px] disabled:opacity-50"
+                                >
+                                  +24h
+                                </button>
+                                {isEncerrado ? (
+                                  <button
+                                    type="button"
+                                    disabled={updatingLotId === lot.id}
+                                    onClick={() => void handleLotAction(lot, 'reactivate_auction')}
+                                    className="px-2.5 py-1 rounded-lg bg-secondary hover:bg-secondary-container text-white hover:text-on-secondary-container font-bold text-[11px] disabled:opacity-50"
+                                  >
+                                    Reativar
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={updatingLotId === lot.id}
+                                    onClick={() => void handleLotAction(lot, 'close_auction')}
+                                    className="px-2.5 py-1 rounded-lg bg-error-container/70 hover:bg-error-container text-on-error-container font-bold text-[11px] disabled:opacity-50"
+                                  >
+                                    Encerrar
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  });
+                })()}
               </tbody>
             </table>
           </div>
+        </div>
+
+        {/* Agenda de Retiradas FOB & Pedidos Escrow */}
+        <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline-variant/30 shadow-sm space-y-4 text-xs">
+          <div className="flex items-center justify-between border-b border-surface-container pb-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-extrabold text-base text-on-surface flex items-center gap-2">
+                <span className="material-symbols-outlined text-primary text-[20px]">local_shipping</span>
+                Agenda de Retiradas FOB &amp; Pedidos Escrow
+              </h3>
+              {isDemoMode && <DemoBadge compact />}
+            </div>
+            <Link href="/pedidos" className="text-xs text-primary font-bold hover:underline">
+              Ver histórico completo
+            </Link>
+          </div>
+
+          {orders.length === 0 ? (
+            <p className="text-on-surface-variant py-6 text-center">
+              Nenhum pedido Escrow ou agendamento de doca registrado para seus lotes ainda.
+            </p>
+          ) : (
+                <>
+                  <div className="md:hidden space-y-3">
+                    {orders.map((order) => (
+                      <div
+                        key={order.id}
+                        className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/25 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-primary">{order.codigoPedido}</span>
+                          <span className="px-2 py-0.5 rounded bg-surface-container font-bold uppercase text-[10px]">
+                            {order.statusPagamento}
+                          </span>
+                        </div>
+                        <p className="font-bold text-on-surface">{order.tituloLote}</p>
+                        <p className="text-[11px] text-on-surface-variant">
+                          Comprador: {order.compradorNome} • Repasse:{' '}
+                          <strong className="text-secondary">
+                            R$ {order.valorRepasseLiquidoFornecedor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                          </strong>
+                        </p>
+                        <Link
+                          href={`/pedidos?orderId=${encodeURIComponent(order.id)}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-outline-variant/40 text-primary font-bold text-[10px]"
+                        >
+                          NF-e / DANFE &amp; Doca
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left">
+                      <thead className="bg-surface-container-low text-on-surface-variant uppercase font-bold text-[10px]">
+                        <tr>
+                          <th className="p-3">Pedido</th>
+                          <th className="p-3">Lote / Comprador</th>
+                          <th className="p-3">Repasse Líquido</th>
+                          <th className="p-3">Status Escrow</th>
+                          <th className="p-3">Doca &amp; Veículo Agendado</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-surface-container">
+                        {orders.map((order) => {
+                          const apt = appointments.find(
+                            (a) => a.pedidoId === order.codigoPedido || a.pedidoId === order.id
+                          );
+                          return (
+                            <tr key={order.id} className="hover:bg-surface-container-low/50">
+                              <td className="p-3 font-mono font-bold text-primary">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {(isDemoMode || order.isDemo) && <DemoBadge compact />}
+                                  <span>{order.codigoPedido}</span>
+                                </div>
+                              </td>
+                              <td className="p-3">
+                                <strong className="text-on-surface block">{order.tituloLote}</strong>
+                                <span className="text-[10px] text-on-surface-variant">
+                                  Comprador: {order.compradorNome}
+                                </span>
+                              </td>
+                              <td className="p-3 font-extrabold text-secondary">
+                                R$ {order.valorRepasseLiquidoFornecedor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                              </td>
+                              <td className="p-3">
+                                <span
+                                  className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${order.statusPagamento === 'repasse_liquidado_d0'
+                                    ? 'bg-secondary-fixed text-on-secondary-fixed'
+                                    : order.statusPagamento === 'em_custodia_escrow'
+                                      ? 'bg-primary-fixed text-on-primary-fixed'
+                                      : order.statusPagamento === 'em_disputa'
+                                        ? 'bg-tertiary-fixed text-on-tertiary-fixed'
+                                        : order.statusPagamento === 'estornado'
+                                          ? 'bg-error-container text-on-error-container'
+                                          : 'bg-surface-container-high text-on-surface'
+                                    }`}
+                                >
+                                  {order.statusPagamento}
+                                </span>
+                              </td>
+                              <td className="p-3 text-on-surface-variant">
+                                {apt ? (
+                                  <div className="space-y-1.5">
+                                    <div>
+                                      <strong className="text-on-surface block">
+                                        {apt.docaNumero} • {apt.dataAgendada} ({apt.janelaHoraria})
+                                      </strong>
+                                      <span className="text-[10px] font-mono block">
+                                        Placa {apt.placaVeiculo} • {apt.motoristaNome} • {apt.passeEntradaHash}
+                                      </span>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="px-2 py-0.5 rounded bg-surface-container text-[10px] font-bold uppercase text-primary">
+                                        WMS: {apt.status.replace('_', ' ')}
+                                      </span>
+                                      {apt.status === 'agendado' && (
+                                        <button
+                                          type="button"
+                                          disabled={updatingDockId === apt.id}
+                                          onClick={() => void handleAdvanceDockStatus(apt, 'em_doca')}
+                                          className="px-2 py-0.5 rounded bg-primary text-white text-[10px] font-bold disabled:opacity-50"
+                                        >
+                                          Check-in Doca
+                                        </button>
+                                      )}
+                                      {apt.status === 'em_doca' && (
+                                        <button
+                                          type="button"
+                                          disabled={updatingDockId === apt.id}
+                                          onClick={() => void handleAdvanceDockStatus(apt, 'conferido_cega')}
+                                          className="px-2 py-0.5 rounded bg-primary text-white text-[10px] font-bold disabled:opacity-50"
+                                        >
+                                          Conferência Cega
+                                        </button>
+                                      )}
+                                      {apt.status === 'conferido_cega' && (
+                                        <button
+                                          type="button"
+                                          disabled={updatingDockId === apt.id}
+                                          onClick={() => void handleAdvanceDockStatus(apt, 'liberado')}
+                                          className="px-2 py-0.5 rounded bg-secondary text-white text-[10px] font-bold disabled:opacity-50"
+                                        >
+                                          Liberar Portaria
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span>{order.docaAgendada || 'Aguardando agendamento pelo comprador'}</span>
+                                )}
+                                <div className="pt-1.5">
+                                  <Link
+                                    href={`/pedidos?orderId=${encodeURIComponent(order.id)}`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-outline-variant/40 text-primary font-bold text-[10px] hover:bg-surface-container"
+                                  >
+                                    <span className="material-symbols-outlined text-[13px]">receipt_long</span>
+                                    <span>NF-e / DANFE &amp; Termo</span>
+                                  </Link>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
         )}
-      </div>
+            </div>
 
       {isDemoMode && (
-        <div className="rounded-2xl bg-primary-fixed/40 border border-primary/30 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h3 className="text-sm font-extrabold text-on-surface">
-              Gostou de conhecer o Varejista Online? Agora crie sua conta e faça parte da nossa rede comercial.
-            </h3>
-            <p className="text-xs text-on-surface-variant">
-              Cadastre sua empresa ou seu negócio para anunciar estoque e vender com custódia fiduciária oficial.
-            </p>
-          </div>
-          <Link
-            href="/cadastro"
-            className="px-5 py-2.5 bg-primary hover:bg-primary-container text-white text-xs font-extrabold rounded-xl shrink-0 text-center"
-          >
-            COMEÇAR AGORA
-          </Link>
-        </div>
-      )}
+            <div className="rounded-2xl bg-primary-fixed/40 border border-primary/30 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h3 className="text-sm font-extrabold text-on-surface">
+                  Gostou de conhecer o Varejista Online? Agora crie sua conta e faça parte da nossa rede comercial.
+                </h3>
+                <p className="text-xs text-on-surface-variant">
+                  Cadastre sua empresa ou seu negócio para anunciar estoque e vender com custódia fiduciária oficial.
+                </p>
+              </div>
+              <Link
+                href="/cadastro"
+                className="px-5 py-2.5 bg-primary hover:bg-primary-container text-white text-xs font-extrabold rounded-xl shrink-0 text-center"
+              >
+                COMEÇAR AGORA
+              </Link>
+            </div>
+          )}
 
-      {/* Central de Alertas & Dados Cadastrais / KYC apenas no Ambiente Original */}
-      {!isDemoMode && (
-        <>
-          <NotificationsInboxCard />
-          <CompanyProfileAndKycCard />
-        </>
-      )}
-    </div>
-  );
+          {/* Central de Alertas & Dados Cadastrais / KYC apenas no Ambiente Original */}
+          {!isDemoMode && (
+            <>
+              <NotificationsInboxCard />
+              <CompanyProfileAndKycCard />
+            </>
+          )}
+        </div>
+        );
 }
 
 

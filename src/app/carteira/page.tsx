@@ -32,7 +32,7 @@ export default function CarteiraPage() {
       .then((data) => {
         setOrders(Array.isArray(data?.orders) ? data.orders : []);
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoading(false));
   }, [isDemoMode, sandbox.simulatedOrders, user, authLoading]);
 
@@ -148,41 +148,78 @@ export default function CarteiraPage() {
             Nenhuma transação financeira registrada até o momento.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="border-b border-surface-container text-[10px] font-bold uppercase text-on-surface-variant">
-                  <th className="p-3">Pedido</th>
-                  <th className="p-3">Lote</th>
-                  <th className="p-3">Bruto</th>
-                  <th className="p-3">Comissão</th>
-                  <th className="p-3">Líquido Fornecedor</th>
-                  <th className="p-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-container">
-                {orders.map((order) => (
-                  <tr key={order.id}>
-                    <td className="p-3 font-mono font-bold text-primary">{order.codigoPedido}</td>
-                    <td className="p-3 font-semibold text-on-surface">{order.tituloLote}</td>
-                    <td className="p-3 font-bold">
-                      R$ {order.valorTotalArremate.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="p-3 text-on-surface-variant">
-                      {order.percentualComissao}% (R${' '}
-                      {order.valorComissaoPlataforma.toLocaleString('pt-BR', { minimumFractionDigits: 2 })})
-                    </td>
-                    <td className="p-3 font-bold text-secondary">
-                      R$ {order.valorRepasseLiquidoFornecedor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="p-3 font-bold uppercase text-[10px]">{order.statusPagamento}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    <>
+                      <div className="md:hidden space-y-3">
+                        {orders.map((order) => (
+                          <div
+                            key={order.id}
+                            className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/25 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-bold text-primary">{order.codigoPedido}</span>
+                              <span className="px-2 py-0.5 rounded bg-surface-container font-bold uppercase text-[10px]">
+                                {order.statusPagamento}
+                              </span>
+                            </div>
+                            <p className="font-bold text-on-surface">{order.tituloLote}</p>
+                            <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                              <div>
+                                <span className="text-on-surface-variant block">Valor Bruto</span>
+                                <strong className="text-on-surface">
+                                  R$ {order.valorTotalArremate.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                </strong>
+                              </div>
+                              <div>
+                                <span className="text-on-surface-variant block">Repasse Líquido</span>
+                                <strong className="text-secondary">
+                                  R$ {order.valorRepasseLiquidoFornecedor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                </strong>
+                              </div>
+                            </div>
+                            <p className="text-[11px] text-on-surface-variant">
+                              Comissão: {order.percentualComissao}% (R${' '}
+                              {order.valorComissaoPlataforma.toLocaleString('pt-BR', { minimumFractionDigits: 2 })})
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="hidden md:block overflow-x-auto">
+                        <table className="w-full text-left">
+                          <thead>
+                            <tr className="border-b border-surface-container text-[10px] font-bold uppercase text-on-surface-variant">
+                              <th className="p-3">Pedido</th>
+                              <th className="p-3">Lote</th>
+                              <th className="p-3">Bruto</th>
+                              <th className="p-3">Comissão</th>
+                              <th className="p-3">Líquido Fornecedor</th>
+                              <th className="p-3">Status</th>
+                            </tr>
+                    </thead>
+                    <tbody className="divide-y divide-surface-container">
+                      {orders.map((order) => (
+                        <tr key={order.id}>
+                          <td className="p-3 font-mono font-bold text-primary">{order.codigoPedido}</td>
+                          <td className="p-3 font-semibold text-on-surface">{order.tituloLote}</td>
+                          <td className="p-3 font-bold">
+                            R$ {order.valorTotalArremate.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="p-3 text-on-surface-variant">
+                            {order.percentualComissao}% (R${' '}
+                            {order.valorComissaoPlataforma.toLocaleString('pt-BR', { minimumFractionDigits: 2 })})
+                          </td>
+                          <td className="p-3 font-bold text-secondary">
+                            R$ {order.valorRepasseLiquidoFornecedor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="p-3 font-bold uppercase text-[10px]">{order.statusPagamento}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+            </div>
+            </>
         )}
-      </div>
+          </div>
     </div>
-  );
+      );
 }
