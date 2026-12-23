@@ -85,6 +85,7 @@ site_url = "http://localhost:3000"
 # URL de redirect adicionais
 additional_redirect_urls = [
   "http://localhost:3000/**",
+  "https://varejistaonline.vercel.app/**",
   "https://stitch-b2b-food-auction-marketplace.vercel.app/**"
 ]
 
