@@ -37,5 +37,8 @@ Thumbs.db
 *.tmp
 *.tsbuildinfo
 supabase/.temp/
+playwright-report/
+test-results/
+blob-report/
 stitch_original_backup/
 ../stitch_b2b_food_auction_marketplace_BACKUP_ORIGINAL/

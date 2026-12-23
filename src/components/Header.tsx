@@ -253,17 +253,17 @@ export const Header: React.FC = () => {
 
       {/* Main Header */}
       <div className="bg-surface-container-lowest border-b border-surface-container">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4 h-20">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 h-16 sm:h-20">
           {/* Logo B2B */}
-          <Link href="/" className="flex items-center gap-2.5 shrink-0">
-            <div className="w-10 h-10 rounded-lg bg-primary flex items-center justify-center text-on-primary font-extrabold text-lg shadow-sm">
+          <Link href="/" className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-primary flex items-center justify-center text-on-primary font-extrabold text-base sm:text-lg shadow-sm shrink-0">
               VO
             </div>
-            <div>
-              <span className="font-extrabold text-xl sm:text-2xl text-primary tracking-tight block leading-none">
+            <div className="min-w-0">
+              <span className="font-extrabold text-lg sm:text-2xl text-primary tracking-tight block leading-none truncate">
                 Varejista<span className="text-secondary">Online</span>
               </span>
-              <span className="text-[10px] text-on-surface-variant tracking-wider uppercase font-semibold block mt-1">
+              <span className="hidden sm:block text-[10px] text-on-surface-variant tracking-wider uppercase font-semibold mt-1">
                 Alimentos · Cerealista · Hortifruti · Higiene
               </span>
             </div>
@@ -309,7 +309,7 @@ export const Header: React.FC = () => {
           </form>
 
           {/* CTAs & Profile */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-3 shrink-0">
             <Link
               href="/produtos/novo"
               className="hidden lg:flex items-center gap-1.5 bg-secondary hover:bg-secondary-container text-on-secondary hover:text-on-secondary-container text-xs font-bold px-4 py-2.5 rounded-lg transition-colors shadow-sm"
@@ -320,12 +320,12 @@ export const Header: React.FC = () => {
 
             <Link
               href="/carrinho"
-              className="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-surface-container text-on-surface-variant transition-colors relative"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg flex items-center justify-center hover:bg-surface-container text-on-surface-variant transition-colors relative"
               title="Carrinho de Compras / Lotes Arrematados"
             >
-              <span className="material-symbols-outlined text-[22px]">shopping_cart</span>
+              <span className="material-symbols-outlined text-[21px] sm:text-[22px]">shopping_cart</span>
               {cartCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-primary text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-primary text-white text-[10px] font-bold flex items-center justify-center">
                   {cartCount}
                 </span>
               )}
@@ -333,7 +333,7 @@ export const Header: React.FC = () => {
 
             <Link
               href="/leiloes"
-              className="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-surface-container text-on-surface-variant transition-colors relative"
+              className="hidden sm:flex w-10 h-10 rounded-lg items-center justify-center hover:bg-surface-container text-on-surface-variant transition-colors relative"
               title="Meus Lances & Disputas"
             >
               <span className="material-symbols-outlined text-[22px]">gavel</span>
@@ -344,7 +344,7 @@ export const Header: React.FC = () => {
             {user && profile ? (
               <Link
                 href={panelHref}
-                className="flex items-center gap-2 pl-2 border-l border-surface-container-high hover:opacity-90 transition-opacity"
+                className="flex items-center gap-2 pl-1.5 sm:pl-2 border-l border-surface-container-high hover:opacity-90 transition-opacity"
               >
                 <div className="w-8 h-8 rounded-full bg-primary-container text-white flex items-center justify-center font-bold text-xs">
                   {getInitials(profile.nomeFantasia || profile.razaoSocial)}
@@ -367,7 +367,7 @@ export const Header: React.FC = () => {
             ) : (
               <Link
                 href="/login"
-                className="flex items-center gap-2 pl-2 border-l border-surface-container-high hover:opacity-90 transition-opacity"
+                className="flex items-center gap-2 pl-1.5 sm:pl-2 border-l border-surface-container-high hover:opacity-90 transition-opacity"
               >
                 <div className="w-8 h-8 rounded-full bg-surface-container text-primary flex items-center justify-center font-bold text-xs">
                   <span className="material-symbols-outlined text-[18px]">person</span>
@@ -387,7 +387,7 @@ export const Header: React.FC = () => {
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden w-10 h-10 rounded-lg flex items-center justify-center hover:bg-surface-container text-on-surface"
+              className="md:hidden w-9 h-9 rounded-lg flex items-center justify-center hover:bg-surface-container text-on-surface shrink-0"
               aria-label="Abrir menu"
             >
               <span className="material-symbols-outlined text-[24px]">

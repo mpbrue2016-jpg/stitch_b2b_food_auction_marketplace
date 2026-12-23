@@ -39,8 +39,10 @@ function CheckoutContent() {
   const [resumedOrderLoaded, setResumedOrderLoaded] = useState(false);
   const [loadingLot, setLoadingLot] = useState<boolean>(true);
   const [notFoundError, setNotFoundError] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
 
   useEffect(() => {
+    if (confirmed) return;
     let active = true;
 
     async function loadTarget() {
@@ -197,7 +199,7 @@ function CheckoutContent() {
     return () => {
       active = false;
     };
-  }, [isDemoMode, loteId, fromCart, orderIdParam, user, authLoading, sandbox.simulatedCart, sandbox.simulatedLots, sandbox.simulatedOrders]);
+  }, [confirmed, isDemoMode, loteId, fromCart, orderIdParam, user, authLoading, sandbox.simulatedCart, sandbox.simulatedLots, sandbox.simulatedOrders]);
 
   const parsedValorParam = valorParam ? Number(valorParam) : NaN;
   const isMultiLotCart = fromCart && cartCheckoutItems.length > 1;
@@ -261,7 +263,6 @@ function CheckoutContent() {
   const [confirming, setConfirming] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [orderHash, setOrderHash] = useState<string>('');
   const [orderCode, setOrderCode] = useState<string | null>(null);

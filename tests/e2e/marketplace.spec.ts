@@ -1,0 +1,107 @@
+import { test, expect } from '@playwright/test';
+
+test.describe('Varejista Online — Validação E2E no Navegador', () => {
+  test('Home, páginas jurídicas, suporte e página 404 carregam sem erros críticos', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/');
+    await expect(page).toHaveTitle(/Varejista Online/i);
+    await expect(page.getByRole('button', { name: 'MODELO' })).toBeVisible();
+
+    const publicRoutes = [
+      { path: '/termos-de-uso', heading: /Termos de Uso/i },
+      { path: '/politica-de-privacidade', heading: /Política de Privacidade/i },
+      { path: '/lgpd', heading: /Direitos LGPD/i },
+      { path: '/suporte', heading: /Suporte ao Varejista/i },
+      { path: '/governanca', heading: /Centro de Governança/i },
+    ];
+
+    for (const route of publicRoutes) {
+      const response = await page.goto(route.path);
+      expect(response?.status()).toBe(200);
+      await expect(page.getByRole('heading', { name: route.heading }).first()).toBeVisible();
+    }
+
+    const notFoundRes = await page.goto('/rota-inexistente-auditoria-e2e');
+    expect(notFoundRes?.status()).toBe(404);
+    await expect(page.getByText(/Erro 404/i)).toBeVisible();
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Catálogo, carrinho e checkout simulado no Ambiente Modelo concluem fluxo completo', async ({ page }) => {
+    await page.goto('/catalogo');
+    await expect(page.getByRole('heading', { name: /Catálogo/i }).first()).toBeVisible();
+
+    const addToCartBtn = page.getByRole('button', { name: 'Adicionar lote ao carrinho' }).first();
+    await expect(addToCartBtn).toBeVisible({ timeout: 15_000 });
+    await addToCartBtn.click();
+
+    await page.goto('/carrinho');
+    await expect(page.getByRole('heading', { name: /Carrinho/i }).first()).toBeVisible();
+
+    const checkoutBtn = page.getByRole('button', { name: /Simular Checkout Escrow/i });
+    await expect(checkoutBtn).toBeVisible();
+    await checkoutBtn.click();
+
+    await expect(page).toHaveURL(/\/checkout\?fromCart=1/);
+    await expect(page.getByText(/SIMULAÇÃO — AMBIENTE MODELO/i).first()).toBeVisible();
+    await expect(page.locator('svg').first()).toBeVisible();
+
+    const simulateBtn = page.getByRole('button', { name: /Simular Confirmação Escrow/i });
+    await expect(simulateBtn).toBeVisible();
+    await simulateBtn.click();
+
+    await expect(page.getByText(/Simulação de Custódia Concluída!/i)).toBeVisible();
+  });
+
+  test('Simulador de Frete (/fretes) calcula FOB e CIF via API', async ({ page }) => {
+    await page.goto('/fretes');
+    await expect(page.getByRole('heading', { name: /Cotação Estimada de Frete/i })).toBeVisible();
+
+    await page.getByRole('button', { name: /Calcular Estimativas de Frete/i }).click();
+
+    await expect(page.getByText(/Retirada FOB na Doca/i)).toBeVisible();
+    await expect(page.getByText(/CIF Transportadora Fracionada/i)).toBeVisible();
+    await expect(page.getByText(/CIF Carga Fechada/i)).toBeVisible();
+  });
+
+  test('Proteção de rotas e bloqueio de endpoints sensíveis sem autenticação', async ({ page, request }) => {
+    await page.goto('/painel/admin');
+    await expect(page).toHaveURL(/\/login\?tab=admin/);
+
+    await page.goto('/perfil');
+    await expect(page.getByRole('link', { name: /Entrar na Conta/i })).toBeVisible();
+
+    const aiRes = await request.post('/api/ai', {
+      data: { prompt: 'Teste não autenticado' },
+    });
+    expect(aiRes.status()).toBe(401);
+
+    const confirmRes = await request.post('/api/pedidos', {
+      data: { orderIdToConfirm: '00000000-0000-0000-0000-000000000001' },
+    });
+    expect(confirmRes.status()).toBe(401);
+  });
+
+  test('Layout Mobile (390x844) sem overflow horizontal e menu drawer funcional', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+
+    const hasHorizontalOverflow = await page.evaluate(() => {
+      return document.documentElement.scrollWidth > window.innerWidth + 2;
+    });
+    expect(hasHorizontalOverflow).toBe(false);
+
+    const menuButton = page.getByRole('button', { name: 'Abrir menu' });
+    await expect(menuButton).toBeVisible();
+    await menuButton.click();
+    await expect(page.getByRole('button', { name: /Abrir Tutorial/i })).toBeVisible();
+
+    await page.goto('/carteira');
+    const walletOverflow = await page.evaluate(() => {
+      return document.documentElement.scrollWidth > window.innerWidth + 2;
+    });
+    expect(walletOverflow).toBe(false);
+  });
+});
