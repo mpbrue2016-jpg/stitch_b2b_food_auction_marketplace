@@ -73,7 +73,7 @@ if (resolvedPublicAnonKey) {
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: 'standalone',
+  ...(process.env.VERCEL ? {} : { output: 'standalone' }),
   reactStrictMode: true,
   env: publicRuntimeEnv,
   images: {

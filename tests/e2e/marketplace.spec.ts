@@ -88,6 +88,12 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
     const authConfig = await authConfigRes.json();
     expect(authConfig.configured).toBe(true);
     await expect(page.locator('body')).not.toContainText('Ambiente Supabase não configurado');
+
+    const healthRes = await request.get('/api/health');
+    expect(healthRes.status()).toBe(200);
+    const healthJson = await healthRes.json();
+    expect(healthJson.ok).toBe(true);
+    expect(healthJson.supabaseConfigured).toBe(true);
   });
 
   test('Layout Mobile (390x844) sem overflow horizontal e menu drawer funcional', async ({ page }) => {

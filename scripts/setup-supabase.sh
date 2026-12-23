@@ -56,16 +56,9 @@ echo -e "${GREEN}✓ Supabase local iniciado${NC}"
 echo -e "${BLUE}Aplicando migrações...${NC}"
 
 MIGRATIONS_DIR="supabase/migrations"
-MIGRATION_FILES=(
-    "20261114000000_initial_schema.sql"
-    "20261114000001_complete_database.sql"
-    "20261114000002_advanced_features.sql"
-    "20261114000003_auditoria_worm.sql"
-    "20261114000004_demo_data.sql"
-)
 
-for migration in "${MIGRATION_FILES[@]}"; do
-    MIGRATION_PATH="$MIGRATIONS_DIR/$migration"
+for MIGRATION_PATH in $(ls -1 "$MIGRATIONS_DIR"/*.sql | sort); do
+    migration=$(basename "$MIGRATION_PATH")
     if [ -f "$MIGRATION_PATH" ]; then
         echo -e "${BLUE}  Aplicando: $migration${NC}"
         psql -f "$MIGRATION_PATH" $(supabase db url) || {

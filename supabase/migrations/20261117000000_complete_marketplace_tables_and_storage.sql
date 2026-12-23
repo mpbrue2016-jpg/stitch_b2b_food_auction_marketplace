@@ -237,6 +237,7 @@ ALTER TABLE public.user_documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.payment_transactions ENABLE ROW LEVEL SECURITY;
 
 -- Propostas: comprador, fornecedor envolvido ou admin
+DROP POLICY IF EXISTS "Partes veem suas negociações" ON public.negotiation_proposals;
 CREATE POLICY "Partes veem suas negociações" ON public.negotiation_proposals
     FOR SELECT USING (
         auth.uid() = comprador_id
@@ -244,12 +245,14 @@ CREATE POLICY "Partes veem suas negociações" ON public.negotiation_proposals
         OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin')
     );
 
+DROP POLICY IF EXISTS "Comprador ou admin cria proposta" ON public.negotiation_proposals;
 CREATE POLICY "Comprador ou admin cria proposta" ON public.negotiation_proposals
     FOR INSERT WITH CHECK (
         auth.uid() = comprador_id
         OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin')
     );
 
+DROP POLICY IF EXISTS "Partes ou admin respondem proposta" ON public.negotiation_proposals;
 CREATE POLICY "Partes ou admin respondem proposta" ON public.negotiation_proposals
     FOR UPDATE USING (
         auth.uid() = comprador_id
@@ -258,6 +261,7 @@ CREATE POLICY "Partes ou admin respondem proposta" ON public.negotiation_proposa
     );
 
 -- Docas: comprador, fornecedor envolvido ou admin
+DROP POLICY IF EXISTS "Partes veem agendamentos de doca" ON public.dock_appointments;
 CREATE POLICY "Partes veem agendamentos de doca" ON public.dock_appointments
     FOR SELECT USING (
         auth.uid() = comprador_id
@@ -265,12 +269,14 @@ CREATE POLICY "Partes veem agendamentos de doca" ON public.dock_appointments
         OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin')
     );
 
+DROP POLICY IF EXISTS "Comprador ou admin agenda doca" ON public.dock_appointments;
 CREATE POLICY "Comprador ou admin agenda doca" ON public.dock_appointments
     FOR INSERT WITH CHECK (
         auth.uid() = comprador_id
         OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin')
     );
 
+DROP POLICY IF EXISTS "Fornecedor ou admin atualiza status doca" ON public.dock_appointments;
 CREATE POLICY "Fornecedor ou admin atualiza status doca" ON public.dock_appointments
     FOR UPDATE USING (
         auth.uid() = fornecedor_id
@@ -278,26 +284,32 @@ CREATE POLICY "Fornecedor ou admin atualiza status doca" ON public.dock_appointm
     );
 
 -- Banners: leitura pública; gestão exclusiva admin
+DROP POLICY IF EXISTS "Banners visíveis publicamente" ON public.home_banners;
 CREATE POLICY "Banners visíveis publicamente" ON public.home_banners
     FOR SELECT USING (true);
 
+DROP POLICY IF EXISTS "Admin gerencia banners" ON public.home_banners;
 CREATE POLICY "Admin gerencia banners" ON public.home_banners
     FOR ALL USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));
 
 -- Documentos KYC: dono ou admin
+DROP POLICY IF EXISTS "Usuário vê próprios documentos KYC" ON public.user_documents;
 CREATE POLICY "Usuário vê próprios documentos KYC" ON public.user_documents
     FOR SELECT USING (
         auth.uid() = user_id
         OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin')
     );
 
+DROP POLICY IF EXISTS "Usuário envia próprios documentos KYC" ON public.user_documents;
 CREATE POLICY "Usuário envia próprios documentos KYC" ON public.user_documents
     FOR INSERT WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Admin valida documentos KYC" ON public.user_documents;
 CREATE POLICY "Admin valida documentos KYC" ON public.user_documents
     FOR UPDATE USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));
 
 -- Transações PIX: comprador, fornecedor do pedido ou admin
+DROP POLICY IF EXISTS "Partes veem transações PIX do pedido" ON public.payment_transactions;
 CREATE POLICY "Partes veem transações PIX do pedido" ON public.payment_transactions
     FOR SELECT USING (
         EXISTS (

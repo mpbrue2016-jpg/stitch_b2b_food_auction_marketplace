@@ -55,16 +55,11 @@ Write-Host "✓ Supabase local iniciado" -ForegroundColor Green
 Write-Host "Aplicando migrações..." -ForegroundColor Blue
 
 $MigrationsDir = "supabase/migrations"
-$MigrationFiles = @(
-    "20261114000000_initial_schema.sql",
-    "20261114000001_complete_database.sql",
-    "20261114000002_advanced_features.sql",
-    "20261114000003_auditoria_worm.sql",
-    "20261114000004_demo_data.sql"
-)
+$MigrationFiles = Get-ChildItem -Path $MigrationsDir -Filter "*.sql" | Sort-Object Name
 
-foreach ($migration in $MigrationFiles) {
-    $MigrationPath = Join-Path $MigrationsDir $migration
+foreach ($migrationFile in $MigrationFiles) {
+    $migration = $migrationFile.Name
+    $MigrationPath = $migrationFile.FullName
     if (Test-Path $MigrationPath) {
         Write-Host "  Aplicando: $migration" -ForegroundColor Blue
         $DbUrl = supabase db url
