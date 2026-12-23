@@ -10,7 +10,11 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import {
+  getIsSupabaseConfigured,
+  isSupabaseConfigured,
+  resolveClientSupabase,
+} from '@/lib/supabase';
 
 interface ReadinessFlags {
   webhookSecretConfigured: boolean;
@@ -65,14 +69,17 @@ export function AdminConnectionChecker() {
     setRefreshing(true);
     setResult((prev) => ({ ...prev, status: 'checking', errorMessage: null }));
 
-    if (!isSupabaseConfigured) {
+    const { configured: runtimeConfigured, client: runtimeSupabase } =
+      await resolveClientSupabase();
+
+    if (!runtimeConfigured) {
       setResult({
         ...INITIAL_STATE,
         status: 'disconnected',
         clientConfigured: false,
         authLabel: 'Cliente não configurado',
         errorMessage:
-          'NEXT_PUBLIC_SUPABASE_URL ou NEXT_PUBLIC_SUPABASE_ANON_KEY não estão configuradas.',
+          'Variáveis do Supabase não configuradas no cliente nem no servidor.',
         checkedAt: new Date().toLocaleTimeString('pt-BR'),
       });
       setRefreshing(false);
@@ -82,8 +89,8 @@ export function AdminConnectionChecker() {
     try {
       const t0 = performance.now();
       const [sessionRes, dbRes, healthRes] = await Promise.all([
-        supabase.auth.getSession(),
-        supabase.from('categories').select('*', { count: 'exact', head: true }),
+        runtimeSupabase.auth.getSession(),
+        runtimeSupabase.from('categories').select('*', { count: 'exact', head: true }),
         fetch('/api/admin/health', { cache: 'no-store' }).catch(() => null),
       ]);
       const dbLatencyMs = Math.round(performance.now() - t0);
@@ -142,7 +149,7 @@ export function AdminConnectionChecker() {
       setResult({
         ...INITIAL_STATE,
         status: 'disconnected',
-        clientConfigured: isSupabaseConfigured,
+        clientConfigured: getIsSupabaseConfigured(),
         authLabel: 'Falha de comunicação',
         errorMessage: err instanceof Error ? err.message : 'Erro desconhecido ao testar conexão.',
         checkedAt: new Date().toLocaleTimeString('pt-BR'),

@@ -50,14 +50,25 @@ function hydrateEnvFromDotEnv() {
 hydrateEnvFromDotEnv();
 
 const publicRuntimeEnv = {};
-if (process.env.NEXT_PUBLIC_SUPABASE_URL && !isPlaceholderValue(process.env.NEXT_PUBLIC_SUPABASE_URL)) {
-  publicRuntimeEnv.NEXT_PUBLIC_SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const resolvedPublicUrl = [
+  process.env.NEXT_PUBLIC_SUPABASE_URL,
+  process.env.SUPABASE_URL,
+].find((v) => !isPlaceholderValue(v));
+
+const resolvedPublicAnonKey = [
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  process.env.SUPABASE_ANON_KEY,
+  process.env.SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+  process.env.SUPABASE_PUBLISHABLE_KEY,
+].find((v) => !isPlaceholderValue(v));
+
+if (resolvedPublicUrl) {
+  publicRuntimeEnv.NEXT_PUBLIC_SUPABASE_URL = resolvedPublicUrl.trim();
 }
-if (
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY &&
-  !isPlaceholderValue(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
-) {
-  publicRuntimeEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+if (resolvedPublicAnonKey) {
+  publicRuntimeEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY = resolvedPublicAnonKey.trim();
 }
 
 /** @type {import('next').NextConfig} */

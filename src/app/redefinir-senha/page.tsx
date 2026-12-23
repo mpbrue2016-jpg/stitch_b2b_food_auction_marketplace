@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { resolveClientSupabase } from '@/lib/supabase';
 
 export default function RedefinirSenhaPage() {
   const router = useRouter();
@@ -15,28 +15,34 @@ export default function RedefinirSenhaPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isSupabaseConfigured) {
-      setErrorMsg('Supabase Auth não configurado neste ambiente.');
-      return;
-    }
+    let active = true;
+    let subscription: { unsubscribe: () => void } | null = null;
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) {
-        setReady(true);
+    resolveClientSupabase().then(({ configured, client }) => {
+      if (!active) return;
+      if (!configured) {
+        setErrorMsg('Supabase Auth não configurado neste ambiente.');
+        return;
       }
-    });
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY' || session) {
-        setReady(true);
-        setErrorMsg(null);
-      }
+      client.auth.getSession().then(({ data }) => {
+        if (active && data.session) {
+          setReady(true);
+        }
+      });
+
+      const sub = client.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY' || session) {
+          setReady(true);
+          setErrorMsg(null);
+        }
+      });
+      subscription = sub.data.subscription;
     });
 
     return () => {
-      subscription.unsubscribe();
+      active = false;
+      subscription?.unsubscribe();
     };
   }, []);
 
@@ -54,13 +60,15 @@ export default function RedefinirSenhaPage() {
       return;
     }
 
-    if (!isSupabaseConfigured) {
+    const { configured: runtimeConfigured, client: runtimeSupabase } =
+      await resolveClientSupabase();
+    if (!runtimeConfigured) {
       setErrorMsg('Supabase Auth não configurado neste ambiente.');
       return;
     }
 
     setLoading(true);
-    const { error } = await supabase.auth.updateUser({ password });
+    const { error } = await runtimeSupabase.auth.updateUser({ password });
     setLoading(false);
 
     if (error) {

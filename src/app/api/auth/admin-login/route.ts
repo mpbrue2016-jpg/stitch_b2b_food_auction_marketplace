@@ -12,12 +12,9 @@ import { buildAuditHash, extractClientIp, isValidCpfDigits, safeCompareSecrets }
 import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin';
 import {
   buildSessionFallbackProfile,
-  isSupabaseServerConfigured,
   mapDbProfileToUserProfile,
 } from '@/lib/supabase/server';
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+import { resolveSupabasePublicEnv } from '@/lib/supabase/config';
 
 function applyCookies(
   response: NextResponse,
@@ -54,9 +51,10 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isSupabaseServerConfigured) {
+  const { url: supabaseUrl, anonKey: supabaseAnonKey, configured } = resolveSupabasePublicEnv();
+  if (!configured) {
     return NextResponse.json(
-      { error: 'Supabase não configurado no ambiente.' },
+      { error: 'Supabase não configurado no ambiente do servidor.' },
       { status: 503 }
     );
   }

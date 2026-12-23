@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useAuth } from '@/components/AuthProvider';
 import { useEnvironment } from '@/components/EnvironmentProvider';
 import { CompanyProfileAndKycCard } from '@/components/AccountGovernanceSection';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { resolveClientSupabase } from '@/lib/supabase';
 
 export default function PerfilPage() {
   const { user, profile, loading: authLoading } = useAuth();
@@ -30,14 +30,16 @@ export default function PerfilPage() {
       setPassError('As senhas informadas não coincidem.');
       return;
     }
-    if (!isSupabaseConfigured) {
+    const { configured: runtimeConfigured, client: runtimeSupabase } =
+      await resolveClientSupabase();
+    if (!runtimeConfigured) {
       setPassError('Supabase Auth não configurado neste ambiente.');
       return;
     }
 
     setUpdatingPass(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      const { error } = await runtimeSupabase.auth.updateUser({ password: newPassword });
       if (error) {
         setPassError(error.message || 'Não foi possível alterar a senha.');
         return;

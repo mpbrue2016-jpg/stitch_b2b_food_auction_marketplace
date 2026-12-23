@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import {
   getAuthenticatedUserAndProfile,
-  isSupabaseServerConfigured,
 } from '@/lib/supabase/server';
+import { resolveSupabasePublicEnv } from '@/lib/supabase/config';
 import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin';
 import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
 import { getPspConfiguration } from '@/lib/psp-provider';
@@ -10,7 +10,7 @@ import { getPspConfiguration } from '@/lib/psp-provider';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  if (!isSupabaseServerConfigured) {
+  if (!resolveSupabasePublicEnv().configured) {
     return NextResponse.json(
       {
         ok: false,

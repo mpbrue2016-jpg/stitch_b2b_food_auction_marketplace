@@ -3,15 +3,13 @@ import { createClient as createSupabaseJsClient, type SupabaseClient, type User 
 import { cookies, headers } from 'next/headers';
 import type { UserProfile } from '@/lib/types';
 import { isSoleAdminCpf, isSoleAdminEmail, isSoleAdminIdentity, SOLE_ADMIN_CPF_FORMATTED } from '@/lib/auth-admin';
-import { isConfiguredSupabaseEnv } from './config';
+import { resolveSupabasePublicEnv } from './config';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-
-export const isSupabaseServerConfigured = isConfiguredSupabaseEnv(supabaseUrl, supabaseAnonKey);
+export const isSupabaseServerConfigured = resolveSupabasePublicEnv().configured;
 
 export function createServerSupabaseClient(): SupabaseClient {
-  if (!isSupabaseServerConfigured) {
+  const { url: supabaseUrl, anonKey: supabaseAnonKey, configured } = resolveSupabasePublicEnv();
+  if (!configured) {
     throw new Error(
       'Supabase não configurado. Defina NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY no ambiente.'
     );
@@ -173,7 +171,7 @@ export function buildSessionFallbackProfile(user: User): UserProfile {
 }
 
 export async function getAuthenticatedUserAndProfile(): Promise<AuthSessionContext | null> {
-  if (!isSupabaseServerConfigured) {
+  if (!resolveSupabasePublicEnv().configured) {
     return null;
   }
 

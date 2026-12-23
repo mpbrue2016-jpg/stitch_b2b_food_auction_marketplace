@@ -1,7 +1,7 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isAuthorizedAdminProfile, isSoleAdminEmail, SOLE_ADMIN_CPF_FORMATTED } from '@/lib/auth-admin';
-import { isConfiguredSupabaseEnv } from '@/lib/supabase/config';
+import { resolveSupabasePublicEnv } from '@/lib/supabase/config';
 
 const STRICT_ADMIN_PREFIXES = ['/painel/admin'];
 const DEMO_EXPLORABLE_PREFIXES = [
@@ -24,8 +24,8 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const { url: supabaseUrl, anonKey: supabaseAnonKey, configured: isSupabaseReady } =
+    resolveSupabasePublicEnv();
   const pathname = request.nextUrl.pathname;
   const envParam = request.nextUrl.searchParams.get('env');
 
@@ -33,7 +33,7 @@ export async function middleware(request: NextRequest) {
   const isDemoExplorable = DEMO_EXPLORABLE_PREFIXES.some((prefix) => pathname.startsWith(prefix));
   const isProtected = isStrictAdmin || isDemoExplorable;
 
-  if (!isConfiguredSupabaseEnv(supabaseUrl, supabaseAnonKey)) {
+  if (!isSupabaseReady) {
     if (isStrictAdmin || (isDemoExplorable && envParam === 'original')) {
       const loginUrl = new URL('/login', request.url);
       if (isStrictAdmin) loginUrl.searchParams.set('tab', 'admin');

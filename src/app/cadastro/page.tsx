@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { resolveClientSupabase } from '@/lib/supabase';
 import { formatCnpj, formatCpf, formatPhoneBr } from '@/lib/format';
 import { useAuth } from '@/components/AuthProvider';
 import { useEnvironment } from '@/components/EnvironmentProvider';
@@ -158,9 +158,11 @@ export default function CadastroPage() {
       return;
     }
 
-    if (!isSupabaseConfigured) {
+    const { configured: runtimeConfigured, client: runtimeSupabase } =
+      await resolveClientSupabase();
+    if (!runtimeConfigured) {
       setSubmitError(
-        'Ambiente Supabase não configurado. Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY.'
+        'Serviço de autenticação não configurado no servidor. Verifique as variáveis de ambiente do Supabase no painel de hospedagem.'
       );
       return;
     }
@@ -198,7 +200,7 @@ export default function CadastroPage() {
       // Efetua login automático na conta recém-criada no Supabase Auth quando já confirmada
       const { error: signInErr } = data?.requiresEmailConfirmation
         ? { error: new Error('confirmation_required') }
-        : await supabase.auth.signInWithPassword({
+        : await runtimeSupabase.auth.signInWithPassword({
             email: email.trim().toLowerCase(),
             password,
           });

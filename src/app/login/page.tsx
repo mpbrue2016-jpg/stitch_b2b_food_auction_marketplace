@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { resolveClientSupabase } from '@/lib/supabase';
 import { formatCnpj, formatCpf } from '@/lib/format';
 import { useAuth } from '@/components/AuthProvider';
 import { useEnvironment } from '@/components/EnvironmentProvider';
@@ -69,12 +69,8 @@ export default function LoginPage() {
     e.preventDefault();
     setAuthError(null);
 
-    if (!isSupabaseConfigured) {
-      setAuthError(
-        'Ambiente Supabase não configurado. Defina NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY para autenticar.'
-      );
-      return;
-    }
+    const { configured: runtimeConfigured, client: runtimeSupabase } =
+      await resolveClientSupabase();
 
     if (role === 'admin') {
       const cleanCpf = cpf.replace(/\D/g, '');
@@ -110,8 +106,8 @@ export default function LoginPage() {
           return;
         }
 
-        if (data?.session?.access_token && data?.session?.refresh_token) {
-          await supabase.auth.setSession({
+        if (data?.session?.access_token && data?.session?.refresh_token && runtimeConfigured) {
+          await runtimeSupabase.auth.setSession({
             access_token: data.session.access_token,
             refresh_token: data.session.refresh_token,
           });
@@ -127,6 +123,13 @@ export default function LoginPage() {
       return;
     }
 
+    if (!runtimeConfigured) {
+      setAuthError(
+        'Serviço de autenticação não configurado no servidor. Verifique as variáveis de ambiente do Supabase no painel de hospedagem.'
+      );
+      return;
+    }
+
     const cleanDoc = docInput.replace(/\D/g, '');
     if (cleanDoc.length !== 11 && cleanDoc.length !== 14) {
       setAuthError('Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.');
@@ -137,7 +140,7 @@ export default function LoginPage() {
 
     try {
       const normalizedEmail = email.trim().toLowerCase();
-      const { error } = await supabase.auth.signInWithPassword({
+      const { error } = await runtimeSupabase.auth.signInWithPassword({
         email: normalizedEmail,
         password,
       });
@@ -163,7 +166,7 @@ export default function LoginPage() {
       const dbProfile = perfilData?.profile;
 
       if (!perfilRes.ok || !dbProfile) {
-        await supabase.auth.signOut();
+        await runtimeSupabase.auth.signOut();
         setAuthError(
           'Perfil não localizado no banco de dados. Contate o suporte ou conclua seu cadastro.'
         );
@@ -186,7 +189,7 @@ export default function LoginPage() {
           const adminData = await adminRes.json().catch(() => null);
           if (adminRes.ok) {
             if (adminData?.session?.access_token && adminData?.session?.refresh_token) {
-              await supabase.auth.setSession({
+              await runtimeSupabase.auth.setSession({
                 access_token: adminData.session.access_token,
                 refresh_token: adminData.session.refresh_token,
               });
@@ -195,7 +198,7 @@ export default function LoginPage() {
             redirectAfterLogin('admin');
             return;
           }
-          await supabase.auth.signOut();
+          await runtimeSupabase.auth.signOut();
           setRole('admin');
           setCpf(formatCpf(cleanDoc));
           setAuthError(
@@ -206,7 +209,7 @@ export default function LoginPage() {
           return;
         }
 
-        await supabase.auth.signOut();
+        await runtimeSupabase.auth.signOut();
         setRole('admin');
         if (cleanDoc.length === 11) {
           setCpf(formatCpf(cleanDoc));
@@ -221,13 +224,13 @@ export default function LoginPage() {
       const dbCnpj = String(dbProfile.cnpj || '').replace(/\D/g, '');
       const dbCpf = String(dbProfile.cpf || '').replace(/\D/g, '');
       if (cleanDoc.length === 14 && dbCnpj && !String(dbProfile.cnpj).startsWith('PEND-') && dbCnpj !== cleanDoc) {
-        await supabase.auth.signOut();
+        await runtimeSupabase.auth.signOut();
         setAuthError('O CNPJ informado não corresponde ao titular desta conta.');
         setLoading(false);
         return;
       }
       if (cleanDoc.length === 11 && dbCpf && dbCpf !== cleanDoc) {
-        await supabase.auth.signOut();
+        await runtimeSupabase.auth.signOut();
         setAuthError('O CPF informado não corresponde ao titular desta conta.');
         setLoading(false);
         return;

@@ -1,7 +1,12 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import {
+  getIsSupabaseConfigured,
+  isSupabaseConfigured,
+  resolveClientSupabase,
+  supabase,
+} from '@/lib/supabase';
 import type { UserProfile } from '@/lib/types';
 
 export interface NotificationItem {
@@ -52,9 +57,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [documents, setDocuments] = useState<UserDocumentItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isConfigured, setIsConfigured] = useState(isSupabaseConfigured);
 
   const refreshProfile = useCallback(async () => {
-    if (!isSupabaseConfigured) {
+    const { configured, client } = await resolveClientSupabase();
+    setIsConfigured(configured);
+    if (!configured) {
       setUser(null);
       setProfile(null);
       setNotifications([]);
@@ -66,7 +74,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const {
         data: { session },
-      } = await supabase.auth.getSession();
+      } = await client.auth.getSession();
 
       if (!session?.user) {
         setUser(null);
@@ -98,7 +106,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const markNotificationRead = useCallback(async (notificationId?: string) => {
-    if (!isSupabaseConfigured) return;
+    if (!getIsSupabaseConfigured()) return;
     try {
       const res = await fetch('/api/notificacoes', {
         method: 'PATCH',
@@ -119,23 +127,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    refreshProfile();
+    let active = true;
+    let subscription: { unsubscribe: () => void } | null = null;
 
-    if (!isSupabaseConfigured) return;
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(() => {
+    resolveClientSupabase().then(({ configured, client }) => {
+      if (!active) return;
+      setIsConfigured(configured);
       refreshProfile();
+      if (!configured) return;
+
+      const sub = client.auth.onAuthStateChange(() => {
+        refreshProfile();
+      });
+      subscription = sub.data.subscription;
     });
 
     return () => {
-      subscription.unsubscribe();
+      active = false;
+      subscription?.unsubscribe();
     };
   }, [refreshProfile]);
 
   const signOut = useCallback(async () => {
-    if (isSupabaseConfigured) {
+    if (getIsSupabaseConfigured()) {
       try {
         await supabase.auth.signOut();
       } catch {
@@ -156,7 +170,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         notifications,
         documents,
         loading,
-        isConfigured: isSupabaseConfigured,
+        isConfigured,
         refreshProfile,
         markNotificationRead,
         signOut,

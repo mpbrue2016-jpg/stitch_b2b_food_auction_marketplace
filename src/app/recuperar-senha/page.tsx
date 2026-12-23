@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { resolveClientSupabase } from '@/lib/supabase';
 
 export default function RecuperarSenhaPage() {
   const [email, setEmail] = useState('');
@@ -14,15 +14,17 @@ export default function RecuperarSenhaPage() {
     e.preventDefault();
     setErrorMsg(null);
 
-    if (!isSupabaseConfigured) {
+    const { configured: runtimeConfigured, client: runtimeSupabase } =
+      await resolveClientSupabase();
+    if (!runtimeConfigured) {
       setErrorMsg(
-        'Ambiente Supabase não configurado. Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY.'
+        'Serviço de autenticação não configurado no servidor. Verifique as variáveis de ambiente do Supabase no painel de hospedagem.'
       );
       return;
     }
 
     setLoading(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    const { error } = await runtimeSupabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${window.location.origin}/redefinir-senha`,
     });
     if (error) {

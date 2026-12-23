@@ -74,3 +74,59 @@ export function isConfiguredSupabaseEnv(
 ): boolean {
   return isValidSupabaseUrl(rawUrl) && isValidSupabaseKey(rawKey);
 }
+
+function firstValidValue(candidates: Array<string | undefined | null>, validator: (v?: string | null) => boolean): string {
+  for (const candidate of candidates) {
+    if (validator(candidate)) {
+      return candidate!.trim();
+    }
+  }
+  return '';
+}
+
+export function resolveSupabasePublicEnv(): {
+  url: string;
+  anonKey: string;
+  configured: boolean;
+} {
+  const url = firstValidValue(
+    [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_URL],
+    isValidSupabaseUrl
+  );
+  const anonKey = firstValidValue(
+    [
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+      process.env.SUPABASE_ANON_KEY,
+      process.env.SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+      process.env.SUPABASE_PUBLISHABLE_KEY,
+    ],
+    isValidSupabaseKey
+  );
+  return {
+    url,
+    anonKey,
+    configured: Boolean(url && anonKey),
+  };
+}
+
+export function resolveSupabaseAdminEnv(): {
+  url: string;
+  serviceRoleKey: string;
+  configured: boolean;
+} {
+  const url = firstValidValue(
+    [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_URL],
+    isValidSupabaseUrl
+  );
+  const serviceRoleKey = firstValidValue(
+    [process.env.SUPABASE_SERVICE_ROLE_KEY, process.env.SUPABASE_SECRET_KEY],
+    isValidSupabaseKey
+  );
+  return {
+    url,
+    serviceRoleKey,
+    configured: Boolean(url && serviceRoleKey),
+  };
+}

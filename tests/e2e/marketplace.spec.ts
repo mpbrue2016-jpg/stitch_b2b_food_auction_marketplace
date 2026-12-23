@@ -82,6 +82,12 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
       data: { orderIdToConfirm: '00000000-0000-0000-0000-000000000001' },
     });
     expect(confirmRes.status()).toBe(401);
+
+    const authConfigRes = await request.get('/api/auth/config');
+    expect(authConfigRes.status()).toBe(200);
+    const authConfig = await authConfigRes.json();
+    expect(authConfig.configured).toBe(true);
+    await expect(page.locator('body')).not.toContainText('Ambiente Supabase não configurado');
   });
 
   test('Layout Mobile (390x844) sem overflow horizontal e menu drawer funcional', async ({ page }) => {

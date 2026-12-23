@@ -21,6 +21,7 @@ import {
   validateBarcodeInput,
 } from '../src/lib/gtin.ts';
 import { assertSoleAdminAuthRequest, isAuthorizedAdminProfile } from '../src/lib/auth-admin.ts';
+import { resolveSupabasePublicEnv } from '../src/lib/supabase/config.ts';
 
 test('commission-engine: calculateSplit calcula comissão, repasse líquido e taxa Escrow', () => {
   const res = calculateSplit(10000, 'leilao', 6, 15);
@@ -258,4 +259,31 @@ test('freight-calculator: estimateB2BFreight calcula opções FOB, CIF fracionad
     refrigerado: true,
   });
   assert.ok(cold.opcoes[1].valorEstimado > dry.opcoes[1].valorEstimado);
+});
+
+test('supabase-config: resolveSupabasePublicEnv reconhece variáveis padrão e aliases da hospedagem', () => {
+  const keys = [
+    'NEXT_PUBLIC_SUPABASE_URL',
+    'SUPABASE_URL',
+    'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+    'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY',
+    'SUPABASE_ANON_KEY',
+  ] as const;
+  const backup = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+
+  try {
+    for (const k of keys) delete process.env[k];
+    assert.equal(resolveSupabasePublicEnv().configured, false);
+
+    process.env.SUPABASE_URL = 'https://projeto-real-teste.supabase.co';
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY = 'sb_publishable_abcdefghijklmnopqrstuvwxyz12345';
+    const resolved = resolveSupabasePublicEnv();
+    assert.equal(resolved.configured, true);
+    assert.equal(resolved.url, 'https://projeto-real-teste.supabase.co');
+  } finally {
+    for (const k of keys) {
+      if (backup[k] === undefined) delete process.env[k];
+      else process.env[k] = backup[k];
+    }
+  }
 });
