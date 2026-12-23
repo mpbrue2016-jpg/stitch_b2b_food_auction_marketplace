@@ -275,11 +275,12 @@ test('supabase-config: resolveSupabasePublicEnv reconhece variáveis padrão e a
     for (const k of keys) delete process.env[k];
     assert.equal(resolveSupabasePublicEnv().configured, false);
 
-    process.env.SUPABASE_URL = 'https://projeto-real-teste.supabase.co';
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY = 'sb_publishable_abcdefghijklmnopqrstuvwxyz12345';
+    process.env.SUPABASE_URL = ' "https://projeto-real-teste.supabase.co/" '.trim();
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY = '"sb_publishable_abcdefghijklmnopqrstuvwxyz12345"';
     const resolved = resolveSupabasePublicEnv();
     assert.equal(resolved.configured, true);
     assert.equal(resolved.url, 'https://projeto-real-teste.supabase.co');
+    assert.deepEqual(resolved.missing, []);
   } finally {
     for (const k of keys) {
       if (backup[k] === undefined) delete process.env[k];

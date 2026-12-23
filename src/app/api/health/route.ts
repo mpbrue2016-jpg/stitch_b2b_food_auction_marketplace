@@ -4,7 +4,7 @@ import { resolveSupabasePublicEnv } from '@/lib/supabase/config';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const { url, anonKey, configured } = resolveSupabasePublicEnv();
+  const { url, anonKey, configured, missing } = resolveSupabasePublicEnv();
 
   let authReachable = false;
   let schemaReady = false;
@@ -53,6 +53,7 @@ export async function GET() {
       service: 'varejista-online',
       environment: process.env.VERCEL_ENV || process.env.NODE_ENV || 'development',
       supabaseConfigured: configured,
+      missingEnvVars: missing,
       authReachable,
       schemaReady,
       pendingMigrationsDetected: missingChecks.length > 0 ? missingChecks : [],

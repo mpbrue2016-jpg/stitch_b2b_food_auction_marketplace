@@ -51,10 +51,13 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const { url: supabaseUrl, anonKey: supabaseAnonKey, configured } = resolveSupabasePublicEnv();
+  const { url: supabaseUrl, anonKey: supabaseAnonKey, configured, missing } =
+    resolveSupabasePublicEnv();
   if (!configured) {
     return NextResponse.json(
-      { error: 'Supabase não configurado no ambiente do servidor.' },
+      {
+        error: `Variáveis ausentes no servidor (${missing.join(', ')}). Configure-as em Project Settings → Environment Variables na Vercel e faça Redeploy.`,
+      },
       { status: 503 }
     );
   }

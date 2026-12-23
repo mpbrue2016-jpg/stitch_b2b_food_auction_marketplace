@@ -33,9 +33,20 @@ const PLACEHOLDER_KEY_FRAGMENTS = [
   '}',
 ];
 
+function normalizeEnvCandidate(raw?: string | null): string {
+  if (!raw) return '';
+  let val = raw.trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  return val;
+}
+
 export function isValidSupabaseUrl(rawUrl?: string | null): boolean {
-  if (!rawUrl) return false;
-  const trimmed = rawUrl.trim();
+  const trimmed = normalizeEnvCandidate(rawUrl);
   if (!trimmed) return false;
   const lower = trimmed.toLowerCase();
   if (PLACEHOLDER_URL_FRAGMENTS.some((fragment) => lower.includes(fragment))) {
@@ -58,8 +69,8 @@ export function isValidSupabaseUrl(rawUrl?: string | null): boolean {
 }
 
 export function isValidSupabaseKey(rawKey?: string | null): boolean {
-  if (!rawKey) return false;
-  const trimmed = rawKey.trim();
+  const trimmed = normalizeEnvCandidate(rawKey);
+  if (!trimmed) return false;
   if (trimmed.length < 20) return false;
   const lower = trimmed.toLowerCase();
   if (PLACEHOLDER_KEY_FRAGMENTS.some((fragment) => lower.includes(fragment))) {
@@ -77,8 +88,9 @@ export function isConfiguredSupabaseEnv(
 
 function firstValidValue(candidates: Array<string | undefined | null>, validator: (v?: string | null) => boolean): string {
   for (const candidate of candidates) {
-    if (validator(candidate)) {
-      return candidate!.trim();
+    const normalized = normalizeEnvCandidate(candidate);
+    if (validator(normalized)) {
+      return normalized;
     }
   }
   return '';
@@ -88,11 +100,12 @@ export function resolveSupabasePublicEnv(): {
   url: string;
   anonKey: string;
   configured: boolean;
+  missing: string[];
 } {
   const url = firstValidValue(
     [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_URL],
     isValidSupabaseUrl
-  );
+  ).replace(/\/+$/, '');
   const anonKey = firstValidValue(
     [
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -104,10 +117,14 @@ export function resolveSupabasePublicEnv(): {
     ],
     isValidSupabaseKey
   );
+  const missing: string[] = [];
+  if (!url) missing.push('NEXT_PUBLIC_SUPABASE_URL');
+  if (!anonKey) missing.push('NEXT_PUBLIC_SUPABASE_ANON_KEY');
   return {
     url,
     anonKey,
     configured: Boolean(url && anonKey),
+    missing,
   };
 }
 
