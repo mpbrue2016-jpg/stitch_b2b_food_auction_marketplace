@@ -22,24 +22,24 @@ export async function GET() {
     }
 
     try {
-      const [auctionsRes, ordersRes, ticketsRes] = await Promise.all([
+      const [auctionsRes, proposalsRes, apiLogsRes] = await Promise.all([
         fetch(`${url}/rest/v1/auctions?select=id,is_demo&limit=1`, {
           headers: { apikey: anonKey },
           cache: 'no-store',
         }),
-        fetch(`${url}/rest/v1/orders?select=id,payment_status&limit=1`, {
+        fetch(`${url}/rest/v1/negotiation_proposals?select=id&limit=1`, {
           headers: { apikey: anonKey },
           cache: 'no-store',
         }),
-        fetch(`${url}/rest/v1/support_tickets?select=id&limit=1`, {
+        fetch(`${url}/rest/v1/api_logs?select=id&limit=1`, {
           headers: { apikey: anonKey },
           cache: 'no-store',
         }),
       ]);
 
       if (!auctionsRes.ok) missingChecks.push('auctions.is_demo');
-      if (!ordersRes.ok) missingChecks.push('orders.payment_status');
-      if (!ticketsRes.ok) missingChecks.push('support_tickets');
+      if (!proposalsRes.ok) missingChecks.push('negotiation_proposals');
+      if (!apiLogsRes.ok) missingChecks.push('api_logs');
       schemaReady = missingChecks.length === 0;
     } catch {
       schemaReady = false;

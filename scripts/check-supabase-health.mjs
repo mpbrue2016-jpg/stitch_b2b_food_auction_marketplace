@@ -43,10 +43,10 @@ if (!url || !key) {
 const checks = [
   { name: 'GoTrue Auth Health', endpoint: '/auth/v1/health' },
   { name: 'Tabela categories (schema inicial)', endpoint: '/rest/v1/categories?select=id&limit=1' },
+  { name: 'Tabela negotiation_proposals (migration 20261117)', endpoint: '/rest/v1/negotiation_proposals?select=id&limit=1' },
   { name: 'Tabela auctions.is_demo (migration 20261120)', endpoint: '/rest/v1/auctions?select=id,is_demo&limit=1' },
-  { name: 'Tabela orders.payment_status (migration 20261117)', endpoint: '/rest/v1/orders?select=id,payment_status&limit=1' },
-  { name: 'Tabela support_tickets (migration 20261117)', endpoint: '/rest/v1/support_tickets?select=id&limit=1' },
   { name: 'Tabela system_settings (schema inicial/20261122)', endpoint: '/rest/v1/system_settings?select=id&limit=1' },
+  { name: 'Tabela gtin_catalog_cache (migration 20261123)', endpoint: '/rest/v1/gtin_catalog_cache?select=gtin&limit=1' },
   { name: 'Tabela api_logs (migration 20261124)', endpoint: '/rest/v1/api_logs?select=id&limit=1' },
 ];
 
