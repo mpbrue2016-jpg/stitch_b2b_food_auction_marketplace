@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient as createSupabaseJsClient } from '@supabase/supabase-js';
 import {
   createServerSupabaseClient,
-  isSupabaseServerConfigured,
   mapDbProfileToUserProfile,
 } from '@/lib/supabase/server';
+import { resolveSupabasePublicEnv } from '@/lib/supabase/config';
 import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin';
 import {
   buildAuditHash,
@@ -15,10 +16,45 @@ import { isSoleAdminCpf, isSoleAdminEmail } from '@/lib/auth-admin';
 import { formatCnpj, formatCpf, formatPhoneBr } from '@/lib/format';
 import type { PerfilComercial, TipoPessoa } from '@/lib/types';
 
+function translateSignupError(raw?: string | null): { message: string; status: number } {
+  const lower = (raw || '').toLowerCase();
+  if (lower.includes('already') || lower.includes('registered')) {
+    return {
+      message:
+        'Este e-mail já está cadastrado no Varejista Online. Utilize /login ou /recuperar-senha.',
+      status: 409,
+    };
+  }
+  if (lower.includes('database error saving new user')) {
+    return {
+      message:
+        'Falha na trigger do banco ao inicializar usuário. Execute supabase/RESET_CADASTRO_E_LOGIN.sql no SQL Editor do Supabase para restaurar a função handle_new_user.',
+      status: 500,
+    };
+  }
+  if (lower.includes('invalid') && lower.includes('email')) {
+    return { message: 'Formato de e-mail rejeitado pelo provedor de autenticação.', status: 400 };
+  }
+  if (lower.includes('password') && (lower.includes('weak') || lower.includes('short') || lower.includes('characters'))) {
+    return { message: 'A senha precisa ser mais forte (mínimo 6 caracteres).', status: 400 };
+  }
+  if (lower.includes('duplicate key') || lower.includes('23505')) {
+    return {
+      message: 'Já existe uma conta cadastrada com este CPF ou CNPJ no banco.',
+      status: 409,
+    };
+  }
+  return { message: raw || 'Não foi possível concluir seu cadastro oficial.', status: 400 };
+}
+
 export async function POST(req: NextRequest) {
-  if (!isSupabaseServerConfigured) {
+  const { url: supabaseUrl, anonKey: supabaseAnonKey, configured, missing } =
+    resolveSupabasePublicEnv();
+  if (!configured) {
     return NextResponse.json(
-      { error: 'Supabase não configurado no ambiente do servidor.' },
+      {
+        error: `Variáveis ausentes no servidor (${missing.join(', ')}). Configure-as na hospedagem e faça Redeploy.`,
+      },
       { status: 503 }
     );
   }
@@ -340,20 +376,8 @@ export async function POST(req: NextRequest) {
     });
 
     if (signUpErr || !signUpData.user) {
-      const lowerMsg = signUpErr?.message?.toLowerCase() || '';
-      if (lowerMsg.includes('already') || lowerMsg.includes('registered')) {
-        return NextResponse.json(
-          {
-            error:
-              'Este e-mail já está cadastrado no Supabase Auth. Acesse /login (ou utilize /recuperar-senha caso precise redefinir sua senha).',
-          },
-          { status: 409 }
-        );
-      }
-      return NextResponse.json(
-        { error: signUpErr?.message || 'Erro ao concluir cadastro oficial.' },
-        { status: 400 }
-      );
+      const translated = translateSignupError(signUpErr?.message);
+      return NextResponse.json({ error: translated.message }, { status: translated.status });
     }
 
     if (Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {
@@ -366,7 +390,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (signUpData.session) {
+    if (signUpData.session?.access_token) {
+      const authedSupabase = createSupabaseJsClient(supabaseUrl, supabaseAnonKey, {
+        global: {
+          headers: {
+            Authorization: `Bearer ${signUpData.session.access_token}`,
+          },
+        },
+      });
       const profileFallback: Record<string, unknown> = {
         id: signUpData.user.id,
         email: cleanEmail,
@@ -387,7 +418,7 @@ export async function POST(req: NextRequest) {
         status_aprovacao: 'em_analise',
       };
 
-      const { error: pErr } = await supabase
+      const { error: pErr } = await authedSupabase
         .from('profiles')
         .upsert(profileFallback, { onConflict: 'id' });
       if (pErr && (pErr.code === '42703' || pErr.code === '23502')) {
@@ -401,12 +432,12 @@ export async function POST(req: NextRequest) {
           profileFallback.cnpj =
             formattedCpf || `PF-${signUpData.user.id.slice(0, 10).toUpperCase()}`;
         }
-        const { error: retryErr } = await supabase
+        const { error: retryErr } = await authedSupabase
           .from('profiles')
           .upsert(profileFallback, { onConflict: 'id' });
         if (retryErr && (retryErr.code === '42703' || retryErr.code === '23502') && 'cpf' in profileFallback) {
           delete profileFallback.cpf;
-          await supabase.from('profiles').upsert(profileFallback, { onConflict: 'id' });
+          await authedSupabase.from('profiles').upsert(profileFallback, { onConflict: 'id' });
         }
       }
     }
@@ -428,6 +459,12 @@ export async function POST(req: NextRequest) {
         userId: signUpData.user.id,
         redirectTo,
         requiresEmailConfirmation,
+        session: signUpData.session
+          ? {
+              access_token: signUpData.session.access_token,
+              refresh_token: signUpData.session.refresh_token,
+            }
+          : null,
       },
       { status: 201 }
     );

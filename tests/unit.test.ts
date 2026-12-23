@@ -22,6 +22,7 @@ import {
 } from '../src/lib/gtin.ts';
 import { assertSoleAdminAuthRequest, isAuthorizedAdminProfile } from '../src/lib/auth-admin.ts';
 import { resolveSupabasePublicEnv } from '../src/lib/supabase/config.ts';
+import { validateDocumentInput } from '../src/lib/format.ts';
 
 test('commission-engine: calculateSplit calcula comissão, repasse líquido e taxa Escrow', () => {
   const res = calculateSplit(10000, 'leilao', 6, 15);
@@ -281,10 +282,34 @@ test('supabase-config: resolveSupabasePublicEnv reconhece variáveis padrão e a
     assert.equal(resolved.configured, true);
     assert.equal(resolved.url, 'https://projeto-real-teste.supabase.co');
     assert.deepEqual(resolved.missing, []);
+    if (resolved.configured) assert.ok(true);
   } finally {
     for (const k of keys) {
       if (backup[k] === undefined) delete process.env[k];
       else process.env[k] = backup[k];
     }
   }
+});
+
+test('format: validateDocumentInput valida CPF e CNPJ em tempo real e bloqueia dígitos inválidos', () => {
+  const cpfOk = validateDocumentInput('52998224725', 'cpf');
+  assert.equal(cpfOk.kind, 'cpf');
+  assert.equal(cpfOk.valid, true);
+  assert.equal(cpfOk.formatted, '529.982.247-25');
+
+  const cpfBad = validateDocumentInput('11111111111', 'cpf');
+  assert.equal(cpfBad.valid, false);
+
+  const cnpjOk = validateDocumentInput('11222333000181', 'auto');
+  assert.equal(cnpjOk.kind, 'cnpj');
+  assert.equal(cnpjOk.valid, true);
+  assert.equal(cnpjOk.formatted, '11.222.333/0001-81');
+
+  const cnpjBad = validateDocumentInput('11222333000182', 'auto');
+  assert.equal(cnpjBad.kind, 'cnpj');
+  assert.equal(cnpjBad.valid, false);
+
+  const incomplete = validateDocumentInput('529982', 'auto');
+  assert.equal(incomplete.kind, 'incomplete');
+  assert.equal(incomplete.valid, false);
 });

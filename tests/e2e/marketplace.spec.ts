@@ -116,4 +116,23 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
     });
     expect(walletOverflow).toBe(false);
   });
+
+  test('Cadastro e Login validam CPF e CNPJ com feedback imediato e bloqueiam dígitos inválidos', async ({ page }) => {
+    await page.goto('/login');
+    const docField = page.getByPlaceholder('000.000.000-00 ou 00.000.000/0001-00');
+    await docField.fill('11111111111');
+    await expect(page.getByText(/CPF inválido/i)).toBeVisible();
+
+    await docField.fill('11222333000181');
+    await expect(page.getByText(/CNPJ válido/i)).toBeVisible();
+
+    await page.goto('/cadastro');
+    await page.getByRole('button', { name: /Pessoa Física \(CPF\)/i }).first().click();
+    const cpfCadastro = page.getByPlaceholder('000.000.000-00');
+    await cpfCadastro.fill('12345678900');
+    await expect(page.getByText(/CPF inválido/i)).toBeVisible();
+
+    await cpfCadastro.fill('52998224725');
+    await expect(page.getByText(/CPF válido/i)).toBeVisible();
+  });
 });

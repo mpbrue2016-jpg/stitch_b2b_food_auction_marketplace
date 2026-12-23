@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   buildSessionFallbackProfile,
   getAuthenticatedUserAndProfile,
-  isSupabaseServerConfigured,
   mapDbProfileToUserProfile,
 } from '@/lib/supabase/server';
+import { resolveSupabasePublicEnv } from '@/lib/supabase/config';
 import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin';
 import {
   isAuthorizedAdminProfile,
@@ -16,7 +16,7 @@ import { buildAuditHash, isValidCnpjDigits, isValidCpfDigits } from '@/lib/secur
 import { formatCnpj, formatCpf } from '@/lib/format';
 
 export async function GET() {
-  if (!isSupabaseServerConfigured) {
+  if (!resolveSupabasePublicEnv().configured) {
     return NextResponse.json(
       { error: 'Supabase não configurado no ambiente.', authenticated: false },
       { status: 503 }
@@ -145,7 +145,7 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
-  if (!isSupabaseServerConfigured) {
+  if (!resolveSupabasePublicEnv().configured) {
     return NextResponse.json({ error: 'Supabase não configurado no ambiente.' }, { status: 503 });
   }
 

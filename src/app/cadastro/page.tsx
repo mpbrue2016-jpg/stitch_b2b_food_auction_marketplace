@@ -4,7 +4,14 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { resolveClientSupabase } from '@/lib/supabase';
-import { formatCnpj, formatCpf, formatPhoneBr } from '@/lib/format';
+import {
+  formatCnpj,
+  formatCpf,
+  formatPhoneBr,
+  isValidCnpjDigits,
+  isValidCpfDigits,
+  validateDocumentInput,
+} from '@/lib/format';
 import { useAuth } from '@/components/AuthProvider';
 import { useEnvironment } from '@/components/EnvironmentProvider';
 import type { PerfilComercial, TipoPessoa } from '@/lib/types';
@@ -71,6 +78,7 @@ export default function CadastroPage() {
   const [cnae, setCnae] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [telefone, setTelefone] = useState('');
   const [cidade, setCidade] = useState('São Paulo');
   const [uf, setUf] = useState('SP');
@@ -104,9 +112,17 @@ export default function CadastroPage() {
 
   const handleConsultCnpj = async () => {
     if (!cnpj.trim()) return;
-    setValidatingCnpj(true);
     setCnpjError(null);
     setCnpjVerified(false);
+
+    if (!isValidCnpjDigits(cnpj)) {
+      setCnpjError(
+        'CNPJ inválido. Verifique os 14 dígitos informados (dígitos verificadores não conferem).'
+      );
+      return;
+    }
+
+    setValidatingCnpj(true);
 
     try {
       const res = await fetch(
@@ -137,13 +153,21 @@ export default function CadastroPage() {
     setSubmitError(null);
 
     if (tipoPessoa === 'PF') {
-      if (cpf.replace(/\D/g, '').length !== 11) {
-        setSubmitError('Informe um CPF válido com 11 dígitos (000.000.000-00).');
+      if (!isValidCpfDigits(cpf)) {
+        setSubmitError(
+          'CPF inválido. Verifique os 11 dígitos informados (dígitos verificadores não conferem).'
+        );
         return;
       }
     } else {
-      if (cnpj.replace(/\D/g, '').length !== 14) {
-        setSubmitError('Informe um CNPJ válido com 14 dígitos (00.000.000/0001-00).');
+      if (!isValidCnpjDigits(cnpj)) {
+        setSubmitError(
+          'CNPJ inválido. Verifique os 14 dígitos da empresa (dígitos verificadores não conferem).'
+        );
+        return;
+      }
+      if (cpf.trim() && !isValidCpfDigits(cpf)) {
+        setSubmitError('CPF do responsável legal inválido. Confira os 11 dígitos.');
         return;
       }
     }
@@ -198,12 +222,22 @@ export default function CadastroPage() {
       }
 
       // Efetua login automático na conta recém-criada no Supabase Auth quando já confirmada
-      const { error: signInErr } = data?.requiresEmailConfirmation
-        ? { error: new Error('confirmation_required') }
-        : await runtimeSupabase.auth.signInWithPassword({
-            email: email.trim().toLowerCase(),
-            password,
-          });
+      let signInErr: Error | null = null;
+      if (data?.session?.access_token && data?.session?.refresh_token) {
+        const { error: setSessErr } = await runtimeSupabase.auth.setSession({
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token,
+        });
+        signInErr = setSessErr;
+      } else if (data?.requiresEmailConfirmation) {
+        signInErr = new Error('confirmation_required');
+      } else {
+        const { error: pwErr } = await runtimeSupabase.auth.signInWithPassword({
+          email: email.trim().toLowerCase(),
+          password,
+        });
+        signInErr = pwErr;
+      }
 
       if (!signInErr) {
         await refreshProfile();
@@ -392,10 +426,29 @@ export default function CadastroPage() {
                   maxLength={14}
                   placeholder="000.000.000-00"
                   value={cpf}
-                  onChange={(e) => setCpf(formatCpf(e.target.value))}
+                  onChange={(e) => {
+                    setCpf(formatCpf(e.target.value));
+                    setSubmitError(null);
+                  }}
                   className="w-full bg-surface-container-low px-4 py-2.5 rounded-xl border border-outline-variant/40 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary"
                   required
                 />
+                {cpf.replace(/\D/g, '').length > 0 && (() => {
+                  const check = validateDocumentInput(cpf, 'cpf');
+                  return (
+                    <p
+                      className={`mt-1 text-[11px] font-semibold ${
+                        check.kind === 'incomplete'
+                          ? 'text-on-surface-variant'
+                          : check.valid
+                          ? 'text-secondary'
+                          : 'text-error'
+                      }`}
+                    >
+                      {check.message}
+                    </p>
+                  );
+                })()}
               </div>
               <div>
                 <label className="block font-bold text-on-surface uppercase mb-1">
@@ -448,6 +501,22 @@ export default function CadastroPage() {
                     )}
                   </button>
                 </div>
+                {cnpj.replace(/\D/g, '').length > 0 && !cnpjVerified && !cnpjError && (() => {
+                  const check = validateDocumentInput(cnpj, 'cnpj');
+                  return (
+                    <p
+                      className={`text-[11px] font-semibold ${
+                        check.kind === 'incomplete'
+                          ? 'text-on-surface-variant'
+                          : check.valid
+                          ? 'text-secondary'
+                          : 'text-error'
+                      }`}
+                    >
+                      {check.message}
+                    </p>
+                  );
+                })()}
               </div>
 
               {cnpjError && (
@@ -573,15 +642,27 @@ export default function CadastroPage() {
             <label className="block font-bold text-on-surface uppercase mb-1">
               Senha de Acesso Oficial (mínimo 6 caracteres):
             </label>
-            <input
-              type="password"
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Crie uma senha segura"
-              className="w-full sm:w-1/2 bg-surface-container-low px-3 py-2 rounded-xl border border-outline-variant/30 text-xs"
-              required
-            />
+            <div className="relative w-full sm:w-1/2">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Crie uma senha segura"
+                className="w-full bg-surface-container-low px-3 py-2 pr-10 rounded-xl border border-outline-variant/30 text-xs"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface p-1"
+                aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+              >
+                <span className="material-symbols-outlined text-[16px]">
+                  {showPassword ? 'visibility_off' : 'visibility'}
+                </span>
+              </button>
+            </div>
           </div>
 
           {/* Documentação Opcional para PJ */}

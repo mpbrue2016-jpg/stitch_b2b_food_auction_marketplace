@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { resolveClientSupabase } from '@/lib/supabase';
-import { formatCnpj, formatCpf } from '@/lib/format';
+import { formatCnpj, formatCpf, isValidCnpjDigits, isValidCpfDigits, validateDocumentInput } from '@/lib/format';
 import { useAuth } from '@/components/AuthProvider';
 import { useEnvironment } from '@/components/EnvironmentProvider';
 
@@ -17,6 +17,7 @@ export default function LoginPage() {
   const [cpf, setCpf] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [exclusivePassword, setExclusivePassword] = useState('');
   const [exclusiveKeyRequired, setExclusiveKeyRequired] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -74,8 +75,10 @@ export default function LoginPage() {
 
     if (role === 'admin') {
       const cleanCpf = cpf.replace(/\D/g, '');
-      if (cleanCpf.length !== 11) {
-        setAuthError('Informe um CPF válido com 11 dígitos (000.000.000-00).');
+      if (!isValidCpfDigits(cleanCpf)) {
+        setAuthError(
+          'CPF do Administrador inválido. Informe os 11 dígitos válidos (000.000.000-00).'
+        );
         return;
       }
 
@@ -131,7 +134,17 @@ export default function LoginPage() {
     }
 
     const cleanDoc = docInput.replace(/\D/g, '');
-    if (cleanDoc.length !== 11 && cleanDoc.length !== 14) {
+    if (cleanDoc.length === 11) {
+      if (!isValidCpfDigits(cleanDoc)) {
+        setAuthError('CPF inválido. Verifique os 11 dígitos informados.');
+        return;
+      }
+    } else if (cleanDoc.length === 14) {
+      if (!isValidCnpjDigits(cleanDoc)) {
+        setAuthError('CNPJ inválido. Verifique os 14 dígitos da empresa.');
+        return;
+      }
+    } else {
       setAuthError('Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.');
       return;
     }
@@ -223,17 +236,28 @@ export default function LoginPage() {
 
       const dbCnpj = String(dbProfile.cnpj || '').replace(/\D/g, '');
       const dbCpf = String(dbProfile.cpf || '').replace(/\D/g, '');
-      if (cleanDoc.length === 14 && dbCnpj && !String(dbProfile.cnpj).startsWith('PEND-') && dbCnpj !== cleanDoc) {
+      if (
+        cleanDoc.length === 14 &&
+        dbCnpj &&
+        !String(dbProfile.cnpj).startsWith('PEND-') &&
+        !String(dbProfile.cnpj).startsWith('PF-') &&
+        dbCnpj !== cleanDoc
+      ) {
         await runtimeSupabase.auth.signOut();
         setAuthError('O CNPJ informado não corresponde ao titular desta conta.');
         setLoading(false);
         return;
       }
-      if (cleanDoc.length === 11 && dbCpf && dbCpf !== cleanDoc) {
-        await runtimeSupabase.auth.signOut();
-        setAuthError('O CPF informado não corresponde ao titular desta conta.');
-        setLoading(false);
-        return;
+      if (cleanDoc.length === 11) {
+        const cpfMatches =
+          (dbCpf && dbCpf === cleanDoc) ||
+          (!dbCpf && dbCnpj && dbCnpj === cleanDoc);
+        if ((dbCpf || (dbCnpj && dbCnpj.length === 11)) && !cpfMatches) {
+          await runtimeSupabase.auth.signOut();
+          setAuthError('O CPF informado não corresponde ao titular desta conta.');
+          setLoading(false);
+          return;
+        }
       }
 
       await refreshProfile();
@@ -319,10 +343,29 @@ export default function LoginPage() {
                 maxLength={14}
                 placeholder="000.000.000-00"
                 value={cpf}
-                onChange={(e) => setCpf(formatCpf(e.target.value))}
+                onChange={(e) => {
+                  setCpf(formatCpf(e.target.value));
+                  setAuthError(null);
+                }}
                 className="w-full bg-surface-container-low px-3 py-2.5 rounded-xl border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-tertiary text-sm font-mono"
                 required
               />
+              {cpf.replace(/\D/g, '').length > 0 && (() => {
+                const check = validateDocumentInput(cpf, 'cpf');
+                return (
+                  <p
+                    className={`mt-1 text-[11px] font-semibold ${
+                      check.kind === 'incomplete'
+                        ? 'text-on-surface-variant'
+                        : check.valid
+                        ? 'text-secondary'
+                        : 'text-error'
+                    }`}
+                  >
+                    {check.message}
+                  </p>
+                );
+              })()}
             </div>
           ) : (
             <div>
@@ -338,10 +381,27 @@ export default function LoginPage() {
                 onChange={(e) => {
                   const digits = e.target.value.replace(/\D/g, '');
                   setDocInput(digits.length > 11 ? formatCnpj(digits) : formatCpf(digits));
+                  setAuthError(null);
                 }}
                 className="w-full bg-surface-container-low px-3 py-2.5 rounded-xl border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary text-sm font-mono"
                 required
               />
+              {docInput.replace(/\D/g, '').length > 0 && (() => {
+                const check = validateDocumentInput(docInput, 'auto');
+                return (
+                  <p
+                    className={`mt-1 text-[11px] font-semibold ${
+                      check.kind === 'incomplete'
+                        ? 'text-on-surface-variant'
+                        : check.valid
+                        ? 'text-secondary'
+                        : 'text-error'
+                    }`}
+                  >
+                    {check.message}
+                  </p>
+                );
+              })()}
             </div>
           )}
 
@@ -372,14 +432,26 @@ export default function LoginPage() {
                 Esqueceu a senha?
               </Link>
             </div>
-            <input
-              type="password"
-              placeholder="••••••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-surface-container-low px-3 py-2.5 rounded-xl border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary text-sm"
-              required
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                placeholder="••••••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full bg-surface-container-low px-3 py-2.5 pr-11 rounded-xl border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary text-sm"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface p-1"
+                aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {showPassword ? 'visibility_off' : 'visibility'}
+                </span>
+              </button>
+            </div>
           </div>
 
           {role === 'admin' && exclusiveKeyRequired && (
