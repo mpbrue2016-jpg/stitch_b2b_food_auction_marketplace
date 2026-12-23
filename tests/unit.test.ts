@@ -4,11 +4,15 @@ import assert from 'node:assert/strict';
 import { calculateSplit, generateFinancialSummary } from '../src/lib/commission-engine.ts';
 import { generatePixEmvPayload } from '../src/lib/pix-emv.ts';
 import {
+  buildHmacSha256Signature,
   buildSha256Hash,
   isValidCnpjDigits,
   isValidCpfDigits,
   safeCompareSecrets,
+  verifyHmacSha256Webhook,
 } from '../src/lib/security.ts';
+import { createPixCharge } from '../src/lib/psp-provider.ts';
+import { estimateB2BFreight } from '../src/lib/freight-calculator.ts';
 import {
   isPrivateOrLocalHostname,
   sanitizeCest,
@@ -167,4 +171,91 @@ test('auth-admin: impede perfil demo ou role comum de obter privilégio administ
     assertSoleAdminAuthRequest({ email: 'outro@empresa.com', cpf: '52998224725' }).ok,
     false
   );
+});
+
+test('security: verifyHmacSha256Webhook valida assinatura, timestamp e bloqueia replay expirado', () => {
+  const secret = 'whsec_teste_super_secreto_123';
+  const rawBody = JSON.stringify({ txid: 'VO123', event: 'pix.confirmed', valor: 1500 });
+  const nowSec = Math.floor(Date.now() / 1000);
+  const sig = buildHmacSha256Signature(`${nowSec}.${rawBody}`, secret);
+
+  const valid = verifyHmacSha256Webhook({
+    rawBody,
+    signatureHeader: `sha256=${sig}`,
+    secret,
+    timestampHeader: String(nowSec),
+  });
+  assert.equal(valid.ok, true);
+
+  const tampered = verifyHmacSha256Webhook({
+    rawBody: rawBody.replace('1500', '1'),
+    signatureHeader: `sha256=${sig}`,
+    secret,
+    timestampHeader: String(nowSec),
+  });
+  assert.equal(tampered.ok, false);
+
+  const expiredTs = nowSec - 600;
+  const expiredSig = buildHmacSha256Signature(`${expiredTs}.${rawBody}`, secret);
+  const expired = verifyHmacSha256Webhook({
+    rawBody,
+    signatureHeader: expiredSig,
+    secret,
+    timestampHeader: String(expiredTs),
+    maxSkewSeconds: 300,
+  });
+  assert.equal(expired.ok, false);
+});
+
+test('psp-provider: createPixCharge gera cobrança static_emv com expiração quando PSP externo não está ativo', async () => {
+  const prevKey = process.env.PIX_ESCROW_KEY;
+  const prevProvider = process.env.PSP_PROVIDER;
+  process.env.PIX_ESCROW_KEY = 'pix@varejistaonline.com.br';
+  process.env.PSP_PROVIDER = 'static_emv';
+
+  try {
+    const charge = await createPixCharge({
+      amount: 2500,
+      txid: 'VO987654321',
+      description: 'PED-2026-100',
+      orderCode: 'PED-2026-100',
+      buyerId: 'buyer-1',
+      supplierId: 'sup-1',
+      commissionAmount: 150,
+      supplierNetAmount: 2350,
+    });
+    assert.equal(charge.provider, 'static_emv');
+    assert.equal(charge.isDynamicPsp, false);
+    assert.ok(charge.pixCopiaCola.startsWith('000201'));
+    assert.ok(new Date(charge.expiresAt).getTime() > Date.now());
+  } finally {
+    if (prevKey === undefined) delete process.env.PIX_ESCROW_KEY;
+    else process.env.PIX_ESCROW_KEY = prevKey;
+    if (prevProvider === undefined) delete process.env.PSP_PROVIDER;
+    else process.env.PSP_PROVIDER = prevProvider;
+  }
+});
+
+test('freight-calculator: estimateB2BFreight calcula opções FOB, CIF fracionado e lotação', () => {
+  const dry = estimateB2BFreight({
+    ufOrigem: 'SP',
+    ufDestino: 'MG',
+    paletes: 4,
+    caixas: 160,
+    refrigerado: false,
+  });
+  assert.equal(dry.opcoes.length, 3);
+  assert.equal(dry.opcoes[0].modalidade, 'FOB');
+  assert.equal(dry.opcoes[0].valorEstimado, 0);
+  assert.ok(dry.opcoes[1].valorEstimado > 0);
+  assert.ok(dry.opcoes[2].valorEstimado > 0);
+
+  const cold = estimateB2BFreight({
+    ufOrigem: 'SP',
+    ufDestino: 'MG',
+    paletes: 4,
+    caixas: 160,
+    refrigerado: true,
+  });
+  assert.ok(cold.opcoes[1].valorEstimado > dry.opcoes[1].valorEstimado);
 });

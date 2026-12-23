@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin';
-import { buildAuditHash, extractClientIp, safeCompareSecrets } from '@/lib/security';
+import {
+  buildAuditHash,
+  extractClientIp,
+  safeCompareSecrets,
+  verifyHmacSha256Webhook,
+} from '@/lib/security';
+
+const ALLOWED_EVENTS = new Set(['pix.confirmed', 'pix.refunded', 'escrow.released']);
 
 export async function POST(req: NextRequest) {
   const startedAt = Date.now();
@@ -19,26 +26,53 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const providedSecret =
-    req.headers.get('x-webhook-secret') ||
-    req.headers.get('authorization')?.replace(/^Bearer\s+/i, '').trim() ||
-    '';
+  const rawBody = await req.text().catch(() => '');
+  if (!rawBody.trim()) {
+    return NextResponse.json({ error: 'Corpo do webhook vazio.' }, { status: 400 });
+  }
 
-  if (!providedSecret || !safeCompareSecrets(providedSecret, webhookSecret)) {
-    return NextResponse.json({ error: 'Assinatura de webhook inválida.' }, { status: 401 });
+  const hmacHeader =
+    req.headers.get('x-webhook-signature') || req.headers.get('x-signature') || '';
+  const timestampHeader = req.headers.get('x-webhook-timestamp');
+
+  if (hmacHeader) {
+    const hmacCheck = verifyHmacSha256Webhook({
+      rawBody,
+      signatureHeader: hmacHeader,
+      secret: webhookSecret,
+      timestampHeader,
+    });
+    if (!hmacCheck.ok) {
+      return NextResponse.json(
+        { error: hmacCheck.error || 'Assinatura HMAC de webhook inválida.' },
+        { status: 401 }
+      );
+    }
+  } else {
+    const providedSecret =
+      req.headers.get('x-webhook-secret') ||
+      req.headers.get('authorization')?.replace(/^Bearer\s+/i, '').trim() ||
+      '';
+
+    if (!providedSecret || !safeCompareSecrets(providedSecret, webhookSecret)) {
+      return NextResponse.json({ error: 'Assinatura de webhook inválida.' }, { status: 401 });
+    }
   }
 
   const admin = createAdminSupabaseClient();
   const originIp = extractClientIp(req);
 
   try {
-    const payload = await req.json();
+    const payload = JSON.parse(rawBody) as Record<string, unknown>;
     const txid = String(payload.txid || '').trim();
     const e2eId = String(payload.e2eId || payload.endToEndId || '').trim();
     const event = String(payload.event || 'pix.confirmed').trim();
 
     if (!txid) {
       return NextResponse.json({ error: 'Parâmetro obrigatório: txid.' }, { status: 400 });
+    }
+    if (!ALLOWED_EVENTS.has(event)) {
+      return NextResponse.json({ error: `Evento de webhook não suportado: ${event}.` }, { status: 400 });
     }
 
     const { data: txRow } = await admin
@@ -60,8 +94,38 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Transação não localizada.' }, { status: 404 });
     }
 
-    // Idempotência: se já liquidada/paga para o mesmo evento
-    if (event === 'pix.confirmed' && txRow.status === 'pago') {
+    // Validação de integridade do valor quando informado pelo provedor
+    const reportedAmount =
+      payload.valor !== undefined
+        ? Number(payload.valor)
+        : payload.amount !== undefined
+        ? Number(payload.amount)
+        : null;
+    if (
+      reportedAmount !== null &&
+      (!Number.isFinite(reportedAmount) || Math.abs(reportedAmount - Number(txRow.valor ?? 0)) > 0.05)
+    ) {
+      await admin.from('webhooks_logs').insert({
+        endpoint: '/api/webhooks/pagamento',
+        metodo: 'POST',
+        status_code: 422,
+        payload_request: payload,
+        erro: `Divergência de valor: esperado ${txRow.valor}, recebido ${reportedAmount}`,
+        tempo_resposta_ms: Date.now() - startedAt,
+        origem_ip: originIp,
+      });
+      return NextResponse.json(
+        { error: 'Valor informado no webhook diverge do valor da transação Escrow.' },
+        { status: 422 }
+      );
+    }
+
+    // Idempotência para todos os eventos suportados
+    if (
+      (event === 'pix.confirmed' && txRow.status === 'pago') ||
+      (event === 'pix.refunded' && txRow.status === 'estornado') ||
+      (event === 'escrow.released' && txRow.status === 'liquidado_d0')
+    ) {
       return NextResponse.json({
         message: 'Evento já processado anteriormente (idempotente).',
         orderId: txRow.order_id,
@@ -108,10 +172,42 @@ export async function POST(req: NextRequest) {
         .eq('id', order.auction_id);
     }
 
+    const codigoPedido = String(order.codigo_pedido || txid);
+    const notifInserts: Array<{ user_id: string; titulo: string; mensagem: string; canal: string }> = [];
+    if (order.comprador_id) {
+      notifInserts.push({
+        user_id: String(order.comprador_id),
+        titulo: `Atualização financeira • ${codigoPedido}`,
+        mensagem:
+          event === 'pix.confirmed'
+            ? `Pagamento PIX confirmado pelo provedor. Seu pedido ${codigoPedido} está em custódia Escrow.`
+            : event === 'escrow.released'
+            ? `Liquidação D+0 concluída para o pedido ${codigoPedido}.`
+            : `Estorno processado para o pedido ${codigoPedido}.`,
+        canal: 'in_app',
+      });
+    }
+    if (order.fornecedor_id) {
+      notifInserts.push({
+        user_id: String(order.fornecedor_id),
+        titulo: `Atualização Escrow • ${codigoPedido}`,
+        mensagem:
+          event === 'pix.confirmed'
+            ? `Depósito em custódia confirmado para o pedido ${codigoPedido}. Aguarde agendamento de doca FOB.`
+            : event === 'escrow.released'
+            ? `Repasse líquido D+0 liquidado pelo provedor para o pedido ${codigoPedido}.`
+            : `Pedido ${codigoPedido} marcado como estornado pelo provedor.`,
+        canal: 'in_app',
+      });
+    }
+    if (notifInserts.length > 0) {
+      await admin.from('notifications').insert(notifInserts);
+    }
+
     await admin.from('audit_worm_logs').insert({
       tipo_evento: `webhook_${event}`,
-      protocolo: String(order.codigo_pedido || txid),
-      payload_json: { txid, e2eId, event, nextOrderStatus },
+      protocolo: codigoPedido,
+      payload_json: { txid, e2eId, event, nextOrderStatus, hmacVerified: Boolean(hmacHeader) },
       merkle_root_hash: buildAuditHash(txid, `webhook_${event}`, payload),
     });
 

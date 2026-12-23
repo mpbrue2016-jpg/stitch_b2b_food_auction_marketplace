@@ -14,6 +14,7 @@ const DEMO_EXPLORABLE_PREFIXES = [
   '/perfil',
   '/notificacoes',
   '/carteira',
+  '/relatorios',
 ];
 
 export async function middleware(request: NextRequest) {

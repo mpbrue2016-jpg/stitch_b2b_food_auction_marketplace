@@ -5,6 +5,7 @@ import {
 } from '@/lib/supabase/server';
 import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin';
 import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
+import { getPspConfiguration } from '@/lib/psp-provider';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,6 +61,8 @@ export async function GET() {
       readiness: {
         webhookSecretConfigured: Boolean(process.env.PAYMENT_WEBHOOK_SECRET?.trim()),
         pixEscrowKeyConfigured: Boolean(process.env.PIX_ESCROW_KEY?.trim()),
+        dynamicPspConfigured: getPspConfiguration().dynamicPspConfigured,
+        pspProvider: getPspConfiguration().provider,
         geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
         adminExclusivePasswordConfigured: Boolean(process.env.ADMIN_EXCLUSIVE_PASSWORD?.trim()),
         adminMasterEnvConfigured: Boolean(

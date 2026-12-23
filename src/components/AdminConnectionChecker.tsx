@@ -15,6 +15,8 @@ import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 interface ReadinessFlags {
   webhookSecretConfigured: boolean;
   pixEscrowKeyConfigured: boolean;
+  dynamicPspConfigured?: boolean;
+  pspProvider?: string;
   geminiConfigured: boolean;
   adminExclusivePasswordConfigured: boolean;
   adminMasterEnvConfigured: boolean;
@@ -288,6 +290,10 @@ export function AdminConnectionChecker() {
           <div className="flex flex-wrap gap-2 text-[11px]">
             {[
               { label: 'PIX Escrow Key', ok: result.readiness.pixEscrowKeyConfigured },
+              {
+                label: `PSP Dinâmico (${result.readiness.pspProvider || 'static_emv'})`,
+                ok: Boolean(result.readiness.dynamicPspConfigured),
+              },
               { label: 'Webhook Secret', ok: result.readiness.webhookSecretConfigured },
               { label: 'Admin Env (Email/CPF)', ok: result.readiness.adminMasterEnvConfigured },
               { label: 'Cofre Admin Password', ok: result.readiness.adminExclusivePasswordConfigured },

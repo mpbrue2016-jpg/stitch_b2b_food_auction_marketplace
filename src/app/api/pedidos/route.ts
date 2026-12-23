@@ -7,7 +7,7 @@ import {
 import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin';
 import { mapDbOrderToEscrowOrder } from '@/lib/supabase/mappers';
 import { buildAuditHash, buildSha256Hash } from '@/lib/security';
-import { generatePixEmvPayload } from '@/lib/pix-emv';
+import { createPixCharge, getPspConfiguration } from '@/lib/psp-provider';
 import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
 import { DEMO_ORDERS, DEMO_SUPPLIER_ID } from '@/lib/demo-data';
 
@@ -327,19 +327,26 @@ export async function POST(req: NextRequest) {
       `${codigoPedido}|${loteId}|${ctx.user.id}|${supplierId}|${split.valorBrutoTotal.toFixed(2)}`
     );
 
+    const { dynamicPspConfigured } = getPspConfiguration();
     const pixKey = process.env.PIX_ESCROW_KEY?.trim();
-    if (!pixKey || !process.env.PAYMENT_WEBHOOK_SECRET) {
+    if ((!pixKey && !dynamicPspConfigured) || !process.env.PAYMENT_WEBHOOK_SECRET) {
       return NextResponse.json(
         { error: 'A integração PIX e a chave de webhook do provedor não estão configuradas.' },
         { status: 503 }
       );
     }
-    const pixCopiaCola = generatePixEmvPayload({
+
+    const pixCharge = await createPixCharge({
       amount: split.valorBrutoTotal,
       txid,
       description: `${codigoPedido} ${auctionRow.codigo_lote}`,
-      pixKey,
+      orderCode: codigoPedido,
+      buyerId: ctx.user.id,
+      supplierId,
+      commissionAmount: split.valorComissaoPlataforma,
+      supplierNetAmount: split.valorRepasseLiquidoFornecedor,
     });
+    const pixCopiaCola = pixCharge.pixCopiaCola;
 
     const initialPaymentStatus = 'aguardando_pagamento';
 
@@ -426,9 +433,12 @@ export async function POST(req: NextRequest) {
         message: 'Pedido criado e aguardando confirmação do pagamento pelo provedor.',
         order: mapDbOrderToEscrowOrder(insertedOrder as Record<string, unknown>),
         pix: {
-          txid,
+          txid: pixCharge.txid,
           pixCopiaCola,
           valor: split.valorBrutoTotal,
+          expiresAt: pixCharge.expiresAt,
+          provider: pixCharge.provider,
+          isDynamicPsp: pixCharge.isDynamicPsp,
         },
         split,
       },

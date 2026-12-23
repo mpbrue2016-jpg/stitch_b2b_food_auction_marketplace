@@ -42,6 +42,7 @@ export const Footer: React.FC = () => {
               <li><Link href="/catalogo?categoria=higiene-limpeza" className="hover:text-white transition-colors">Higiene e Limpeza</Link></li>
               <li><Link href="/catalogo?filtro=validade_proxima" className="hover:text-white transition-colors">Oportunidades FEFO</Link></li>
               <li><Link href="/painel/comprador" className="hover:text-white transition-colors">Cockpit do Comprador</Link></li>
+              <li><Link href="/fretes" className="hover:text-white transition-colors">Cotação de Fretes (FOB/CIF)</Link></li>
             </ul>
           </div>
 
@@ -55,6 +56,7 @@ export const Footer: React.FC = () => {
               <li><Link href="/negociacoes" className="hover:text-white transition-colors">Gestão de Propostas</Link></li>
               <li><Link href="/painel/comissoes" className="hover:text-white transition-colors">Tabela de Take-Rate</Link></li>
               <li><Link href="/pedidos" className="hover:text-white transition-colors">Agendamento de Docas FOB</Link></li>
+              <li><Link href="/relatorios" className="hover:text-white transition-colors">Relatórios &amp; NF-e</Link></li>
             </ul>
           </div>
 
