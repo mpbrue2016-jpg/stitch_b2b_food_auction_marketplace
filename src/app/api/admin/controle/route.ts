@@ -129,12 +129,12 @@ export async function GET() {
     const { dbClient } = guard;
 
     const [
-      { data: profileRows },
-      { data: auctionRows },
-      { data: orderRows },
-      { data: proposalRows },
-      { data: bidRows },
-      { data: categoryRows },
+      profilesRes,
+      auctionsRes,
+      ordersRes,
+      proposalsRes,
+      bidsRes,
+      categoriesRes,
     ] = await Promise.all([
       dbClient.from('profiles').select('*').order('created_at', { ascending: false }).limit(200),
       dbClient
@@ -151,6 +151,21 @@ export async function GET() {
       dbClient.from('bids').select('*').order('created_at', { ascending: false }).limit(200),
       dbClient.from('categories').select('*').order('nome', { ascending: true }),
     ]);
+
+    const warnings: string[] = [];
+    if (profilesRes.error) warnings.push(`profiles: ${profilesRes.error.message}`);
+    if (auctionsRes.error) warnings.push(`auctions: ${auctionsRes.error.message}`);
+    if (ordersRes.error) warnings.push(`orders: ${ordersRes.error.message}`);
+    if (proposalsRes.error) warnings.push(`negotiation_proposals: ${proposalsRes.error.message}`);
+    if (bidsRes.error) warnings.push(`bids: ${bidsRes.error.message}`);
+    if (categoriesRes.error) warnings.push(`categories: ${categoriesRes.error.message}`);
+
+    const profileRows = profilesRes.data;
+    const auctionRows = auctionsRes.data;
+    const orderRows = ordersRes.data;
+    const proposalRows = proposalsRes.data;
+    const bidRows = bidsRes.data;
+    const categoryRows = categoriesRes.data;
 
     const profiles = (profileRows || []).map((row) =>
       mapDbProfileToUserProfile(row as Record<string, unknown>)
@@ -246,6 +261,7 @@ export async function GET() {
 
     return NextResponse.json({
       adminKeyConfigured: isSupabaseAdminConfigured,
+      warnings,
       profiles,
       auctions,
       orders,

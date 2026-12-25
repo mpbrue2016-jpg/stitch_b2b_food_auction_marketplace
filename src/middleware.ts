@@ -143,6 +143,8 @@ export async function middleware(request: NextRequest) {
       } else {
         role = rawRole;
       }
+    } else if (!profile && isSoleAdminEmail(user.email || '')) {
+      role = 'admin';
     } else if (!profile && user.user_metadata?.role === 'fornecedor') {
       role = 'fornecedor';
     }

@@ -321,7 +321,18 @@ export default function PainelAdminPage() {
     }
   };
 
-  if (!authLoading && (!user || !isAuthorizedAdminProfile(profile))) {
+  if (authLoading) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-20 text-center space-y-3">
+        <div className="w-10 h-10 rounded-full border-4 border-primary/20 border-t-primary animate-spin mx-auto" />
+        <p className="text-xs font-bold text-on-surface-variant">
+          Validando credenciais do Administrador Master...
+        </p>
+      </div>
+    );
+  }
+
+  if (!user || !isAuthorizedAdminProfile(profile)) {
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
         <div className="bg-surface-container-lowest p-8 rounded-2xl border border-outline-variant/30 shadow-md space-y-4">
@@ -374,6 +385,13 @@ export default function PainelAdminPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <a
+            href="#controle-banco"
+            className="bg-tertiary hover:opacity-90 text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-opacity shadow-sm flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <span className="material-symbols-outlined text-[18px]">admin_panel_settings</span>
+            <span>Controle Banco &amp; Usuários</span>
+          </a>
           <a
             href="#gestao-banners"
             className="bg-surface-container-lowest hover:bg-surface-container text-primary border border-outline-variant/50 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors shadow-sm flex items-center gap-1.5 whitespace-nowrap"
@@ -469,6 +487,12 @@ export default function PainelAdminPage() {
           </div>
         </div>
       </div>
+
+      {/* Controle Total Master do Banco de Dados & Usuários (Compra e Venda) */}
+      <AdminMasterDatabaseControl onExternalSync={() => void loadAdminData()} />
+
+      {/* Embedded Home Rotating Banners Manager */}
+      <AdminBannerManager />
 
       {/* Diagnóstico de Conexão Supabase */}
       <AdminConnectionChecker />
@@ -629,9 +653,6 @@ export default function PainelAdminPage() {
           </table>
         </div>
       </div>
-
-      {/* Embedded Home Rotating Banners Manager */}
-      <AdminBannerManager />
 
       {/* Embedded Commission Calculator & Split Engine */}
       <CommissionCalculator />
@@ -1013,9 +1034,6 @@ export default function PainelAdminPage() {
           </table>
         </div>
       </div>
-
-      {/* Controle Total Master do Banco de Dados & Usuários (Compra e Venda) */}
-      <AdminMasterDatabaseControl onExternalSync={() => void loadAdminData()} />
 
       {/* Central de Alertas Admin */}
       <NotificationsInboxCard />

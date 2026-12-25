@@ -153,6 +153,17 @@ export function AdminMasterDatabaseControl({
         setProposals(Array.isArray(data.proposals) ? data.proposals : []);
         setBids(Array.isArray(data.bids) ? data.bids : []);
         setCategories(Array.isArray(data.categories) ? data.categories : []);
+        if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+          setFeedback({
+            type: 'err',
+            text: `Algumas consultas do banco retornaram aviso: ${data.warnings.join(' | ')}`,
+          });
+        }
+      } else {
+        setFeedback({
+          type: 'err',
+          text: data?.error || `Falha ao carregar controle do banco (HTTP ${res.status}).`,
+        });
       }
     } catch {
       setFeedback({ type: 'err', text: 'Erro de comunicação ao carregar dados do banco.' });
@@ -307,7 +318,10 @@ export function AdminMasterDatabaseControl({
   };
 
   return (
-    <section className="bg-surface-container-lowest p-6 rounded-2xl border-2 border-tertiary/30 shadow-sm space-y-5 text-xs">
+    <section
+      id="controle-banco"
+      className="bg-surface-container-lowest p-6 rounded-2xl border-2 border-tertiary/30 shadow-sm space-y-5 text-xs"
+    >
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-surface-container pb-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
