@@ -14,6 +14,7 @@ import { AdminMasterDatabaseControl } from '@/components/AdminMasterDatabaseCont
 import { NotificationsInboxCard } from '@/components/AccountGovernanceSection';
 import { generateFinancialSummary } from '@/lib/commission-engine';
 import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
+import { DEMO_ORDERS, DEMO_PROFILES, getDemoLots } from '@/lib/demo-data';
 import { AuctionLot, EscrowOrder, UserProfile } from '@/lib/types';
 
 interface AdminDocumentRow {
@@ -44,7 +45,9 @@ interface WebhookLogRow {
 
 export default function PainelAdminPage() {
   const { user, profile, loading: authLoading } = useAuth();
-  const { setEnvMode } = useEnvironment();
+  const { isDemoMode, setEnvMode } = useEnvironment();
+  const isAuthorizedAdmin = Boolean(user && isAuthorizedAdminProfile(profile));
+  const isDemoAdminPreview = !authLoading && !isAuthorizedAdmin && isDemoMode;
   const [wormNotice, setWormNotice] = useState<string | null>(null);
   const [orders, setOrders] = useState<EscrowOrder[]>([]);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
@@ -121,11 +124,24 @@ export default function PainelAdminPage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && user && isAuthorizedAdminProfile(profile)) {
+    if (!authLoading && isAuthorizedAdmin) {
       setEnvMode('original');
       void loadAdminData();
+      return;
     }
-  }, [authLoading, user, profile, loadAdminData, setEnvMode]);
+    if (!authLoading && isDemoMode) {
+      const demoLotsList = getDemoLots();
+      setOrders(DEMO_ORDERS);
+      setProfiles(DEMO_PROFILES);
+      setDemoLots(demoLotsList);
+      setSeparacaoCounts({
+        realProfiles: 0,
+        modeloProfiles: DEMO_PROFILES.length,
+        realLots: 0,
+        modeloLots: demoLotsList.length,
+      });
+    }
+  }, [authLoading, isAuthorizedAdmin, isDemoMode, loadAdminData, setEnvMode]);
 
   const handleUpdateKycProfile = async (
     targetProfile: UserProfile,
@@ -332,7 +348,7 @@ export default function PainelAdminPage() {
     );
   }
 
-  if (!user || !isAuthorizedAdminProfile(profile)) {
+  if (!isAuthorizedAdmin && !isDemoAdminPreview) {
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
         <div className="bg-surface-container-lowest p-8 rounded-2xl border border-outline-variant/30 shadow-md space-y-4">
@@ -341,7 +357,7 @@ export default function PainelAdminPage() {
             Acesso Exclusivo do Administrador Master (CPF)
           </h1>
           <p className="text-xs text-on-surface-variant max-w-md mx-auto">
-            Somente administradores autenticados com credencial exclusiva por CPF e chave do cofre podem acessar a governança da plataforma e gerenciar os modelos demonstrativos.
+            Somente administradores autenticados com credencial exclusiva por CPF e chave do cofre podem acessar a governança real, ou explore a demonstração no Ambiente Modelo.
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-1">
             <Link
@@ -350,12 +366,13 @@ export default function PainelAdminPage() {
             >
               Entrar como Administrador (CPF)
             </Link>
-            <Link
-              href="/"
-              className="px-5 py-2.5 bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-bold rounded-xl"
+            <button
+              type="button"
+              onClick={() => setEnvMode('modelo')}
+              className="px-5 py-2.5 bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold rounded-xl border border-amber-300"
             >
-              Voltar ao Início
-            </Link>
+              Explorar Painel em Ambiente Modelo
+            </button>
           </div>
         </div>
       </div>
@@ -367,6 +384,28 @@ export default function PainelAdminPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      {isDemoAdminPreview && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <DemoBadge compact />
+            <div>
+              <strong className="text-amber-950 block">
+                Painel Administrativo Master — Visualização em Ambiente Modelo
+              </strong>
+              <span className="text-amber-900">
+                Todas as ações de alteração, suspensão, exclusão e banners abaixo rodam em simulação segura sem alterar o banco real.
+              </span>
+            </div>
+          </div>
+          <Link
+            href="/login?tab=admin&redirect=/painel/admin?env=original"
+            className="px-4 py-2 rounded-xl bg-tertiary text-white font-bold text-xs shrink-0 text-center hover:opacity-90"
+          >
+            Entrar como Admin Master Real (CPF)
+          </Link>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-surface-container pb-4">
         <div>
@@ -489,13 +528,16 @@ export default function PainelAdminPage() {
       </div>
 
       {/* Controle Total Master do Banco de Dados & Usuários (Compra e Venda) */}
-      <AdminMasterDatabaseControl onExternalSync={() => void loadAdminData()} />
+      <AdminMasterDatabaseControl
+        demoMode={isDemoAdminPreview}
+        onExternalSync={() => void loadAdminData()}
+      />
 
       {/* Embedded Home Rotating Banners Manager */}
-      <AdminBannerManager />
+      <AdminBannerManager demoMode={isDemoAdminPreview} />
 
       {/* Diagnóstico de Conexão Supabase */}
-      <AdminConnectionChecker />
+      {!isDemoAdminPreview && <AdminConnectionChecker />}
 
       {/* Embedded Gestão de Modelos Demonstrativos (is_demo = true) */}
       <div className="bg-surface-container-lowest p-6 rounded-2xl border border-amber-300 shadow-sm space-y-5 text-xs">
@@ -658,10 +700,10 @@ export default function PainelAdminPage() {
       <CommissionCalculator />
 
       {/* Embedded Global System Settings (system_settings) */}
-      <AdminSettingsCard />
+      {!isDemoAdminPreview && <AdminSettingsCard />}
 
       {/* Embedded GTIN Barcode API Monitor & Franchise Consumption */}
-      <AdminGtinIntegrationPanel />
+      {!isDemoAdminPreview && <AdminGtinIntegrationPanel />}
 
       {/* Audit Log and Dispute Moderation Section */}
       <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline-variant/30 shadow-sm space-y-4 text-xs">
@@ -1036,7 +1078,7 @@ export default function PainelAdminPage() {
       </div>
 
       {/* Central de Alertas Admin */}
-      <NotificationsInboxCard />
+      {!isDemoAdminPreview && <NotificationsInboxCard />}
     </div>
   );
 }

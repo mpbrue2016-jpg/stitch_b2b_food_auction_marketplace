@@ -147,5 +147,16 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
 
     await cpfCadastro.fill('52998224725');
     await expect(page.getByText(/CPF válido/i)).toBeVisible();
+
+    await page.goto('/painel/admin?env=modelo');
+    await expect(
+      page.getByRole('heading', { name: /Painel Administrativo Master/i })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /Controle Total do Banco de Dados/i })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /Gestão de Banners Rotativos da Home/i })
+    ).toBeVisible();
   });
 });

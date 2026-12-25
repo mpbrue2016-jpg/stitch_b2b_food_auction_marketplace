@@ -111,9 +111,11 @@ async function resizeFileTo16x9Webp(file: File): Promise<string> {
   }
 }
 
-export const AdminBannerManager: React.FC = () => {
+export const AdminBannerManager: React.FC<{ demoMode?: boolean }> = ({ demoMode = false }) => {
   const [banners, setBanners] = useState<HomeBanner[]>([]);
-  const [envFilter, setEnvFilter] = useState<'all' | 'original' | 'modelo'>('all');
+  const [envFilter, setEnvFilter] = useState<'all' | 'original' | 'modelo'>(
+    demoMode ? 'modelo' : 'all'
+  );
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<BannerFormState>(EMPTY_FORM);
@@ -212,6 +214,29 @@ export const AdminBannerManager: React.FC = () => {
     setNotice(null);
     setSubmitting(true);
 
+    if (demoMode) {
+      if (editingId) {
+        setBanners((prev) =>
+          prev.map((b) => (b.id === editingId ? { ...b, ...form } : b))
+        );
+      } else {
+        setBanners((prev) => [
+          ...prev,
+          {
+            id: `demo-sim-${Date.now()}`,
+            ordem: prev.length + 1,
+            criadoEm: new Date().toISOString(),
+            ...form,
+            isDemo: true,
+          },
+        ]);
+      }
+      setNotice('[Modo Modelo] Simulação de banner aplicada nesta visualização.');
+      resetForm();
+      setSubmitting(false);
+      return;
+    }
+
     try {
       const isEdit = Boolean(editingId);
       const payload = isEdit
@@ -249,6 +274,13 @@ export const AdminBannerManager: React.FC = () => {
 
   const handleToggleActive = async (banner: HomeBanner) => {
     setErrorMsg(null);
+    if (demoMode) {
+      setBanners((prev) =>
+        prev.map((b) => (b.id === banner.id ? { ...b, ativo: !b.ativo } : b))
+      );
+      setNotice(`[Modo Modelo] Banner "${banner.titulo}" alternado na visualização.`);
+      return;
+    }
     try {
       const res = await fetch('/api/banners', {
         method: 'PATCH',
@@ -272,6 +304,17 @@ export const AdminBannerManager: React.FC = () => {
 
   const handleMove = async (id: string, direction: 'move_up' | 'move_down') => {
     setErrorMsg(null);
+    if (demoMode) {
+      setBanners((prev) => {
+        const idx = prev.findIndex((b) => b.id === id);
+        const swapIdx = direction === 'move_up' ? idx - 1 : idx + 1;
+        if (idx < 0 || swapIdx < 0 || swapIdx >= prev.length) return prev;
+        const copy = [...prev];
+        [copy[idx], copy[swapIdx]] = [copy[swapIdx], copy[idx]];
+        return copy.map((b, i) => ({ ...b, ordem: i + 1 }));
+      });
+      return;
+    }
     try {
       const res = await fetch('/api/banners', {
         method: 'PATCH',
@@ -292,6 +335,13 @@ export const AdminBannerManager: React.FC = () => {
 
   const handleDelete = async (id: string) => {
     setErrorMsg(null);
+    if (demoMode) {
+      setBanners((prev) => prev.filter((b) => b.id !== id).map((b, i) => ({ ...b, ordem: i + 1 })));
+      setConfirmDeleteId(null);
+      if (editingId === id) resetForm();
+      setNotice('[Modo Modelo] Banner removido desta simulação.');
+      return;
+    }
     try {
       const res = await fetch(`/api/banners?id=${encodeURIComponent(id)}&env=${envFilter}`, {
         method: 'DELETE',
@@ -313,6 +363,12 @@ export const AdminBannerManager: React.FC = () => {
 
   const handleRestoreDefaults = async () => {
     setErrorMsg(null);
+    if (demoMode) {
+      await loadBanners('modelo');
+      resetForm();
+      setNotice('[Modo Modelo] Banners modelo restaurados na simulação.');
+      return;
+    }
     try {
       const res = await fetch('/api/banners', {
         method: 'POST',

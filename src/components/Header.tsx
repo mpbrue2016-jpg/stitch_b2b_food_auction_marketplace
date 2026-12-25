@@ -127,7 +127,10 @@ export const Header: React.FC = () => {
     { label: 'Giro Rápido', href: '/catalogo?filtro=giro_rapido' },
     { label: 'Painel Comprador', href: '/painel/comprador' },
     { label: 'Painel Indústria', href: '/painel/fornecedor' },
-    { label: 'Painel Admin', href: '/painel/admin' },
+    {
+      label: 'Painel Admin',
+      href: isDemoMode && !isSoleAdmin ? '/painel/admin?env=modelo' : '/painel/admin',
+    },
     { label: 'Comissões & Split', href: '/painel/comissoes' },
   ];
 

@@ -3,6 +3,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatCnpj, formatCpf, formatPhoneBr } from '@/lib/format';
 import { isSoleAdminEmail } from '@/lib/auth-admin';
+import {
+  DEMO_CATEGORIES,
+  DEMO_ORDERS,
+  DEMO_PROFILES,
+  DEMO_PROPOSALS,
+  getDemoBidsByLot,
+  getDemoLots,
+} from '@/lib/demo-data';
 import type { UserProfile } from '@/lib/types';
 
 interface AdminAuctionRecord {
@@ -77,8 +85,10 @@ interface AdminCategoryRecord {
 type MasterTab = 'usuarios' | 'lotes' | 'pedidos' | 'propostas_lances' | 'categorias';
 
 export function AdminMasterDatabaseControl({
+  demoMode = false,
   onExternalSync,
 }: {
+  demoMode?: boolean;
   onExternalSync?: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<MasterTab>('usuarios');
@@ -141,6 +151,90 @@ export function AdminMasterDatabaseControl({
   } | null>(null);
 
   const loadAll = useCallback(async () => {
+    if (demoMode) {
+      setAdminKeyConfigured(false);
+      setProfiles(DEMO_PROFILES.map((p) => ({ ...p })));
+      const demoLots = getDemoLots();
+      setAuctions(
+        demoLots.map((l) => ({
+          id: l.id,
+          codigoLote: l.codigoLote,
+          produtoId: l.produto.id,
+          titulo: l.produto.titulo,
+          marca: l.produto.marca,
+          gtinEan: l.produto.gtinEan,
+          totalCaixas: l.produto.totalCaixas,
+          paletes: l.produto.paletes,
+          fornecedorId: l.produto.fornecedorId || '',
+          categoriaNome: l.produto.categoriaId,
+          tipoVenda: l.tipoVenda,
+          status: l.status,
+          precoInicial: l.lanceInicial,
+          lanceAtual: l.lanceAtual,
+          precoUnitarioAtual: l.precoUnitarioAtual,
+          dataValidade: l.produto.dataValidade,
+          isDemo: true,
+          createdAt: l.terminaEm,
+        }))
+      );
+      setOrders(
+        DEMO_ORDERS.map((o) => ({
+          id: o.id,
+          codigoPedido: o.codigoPedido,
+          auctionId: o.loteId,
+          compradorId: o.compradorId,
+          fornecedorId: o.fornecedorId,
+          valorTotalArremate: o.valorTotalArremate,
+          valorComissaoPlataforma: o.valorComissaoPlataforma,
+          valorRepasseLiquido: o.valorRepasseLiquidoFornecedor,
+          statusPagamento: o.statusPagamento,
+          statusLogistica: o.statusLogistica,
+          tipoFrete: 'FOB',
+          emDisputa: o.statusPagamento === 'em_disputa',
+          isDemo: true,
+          createdAt: o.criadoEm,
+        }))
+      );
+      setProposals(
+        DEMO_PROPOSALS.map((pr) => ({
+          id: pr.id,
+          auctionId: pr.loteId,
+          compradorId: pr.compradorId,
+          fornecedorId: pr.fornecedorId,
+          quantidadeCaixas: pr.quantidadeCaixas,
+          precoUnitarioOfertado: pr.precoUnitarioOfertado,
+          valorTotalProposta: pr.valorTotalProposta,
+          contrapropostaPrecoUnitario: pr.contrapropostaPrecoUnitario ?? null,
+          status: pr.status,
+          isDemo: true,
+          createdAt: pr.criadaEm,
+        }))
+      );
+      setBids(
+        demoLots.slice(0, 3).flatMap((l) =>
+          getDemoBidsByLot(l.id).map((b) => ({
+            id: b.id,
+            auctionId: b.loteId,
+            compradorId: b.compradorId,
+            valorLance: b.valorLance,
+            status: 'ativo',
+            isDemo: true,
+            createdAt: b.criadoEm,
+          }))
+        )
+      );
+      setCategories(
+        DEMO_CATEGORIES.map((c) => ({
+          id: c.id,
+          nome: c.nome,
+          slug: c.slug,
+          ativo: true,
+        }))
+      );
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     try {
       const res = await fetch('/api/admin/controle', { cache: 'no-store' });
@@ -170,7 +264,7 @@ export function AdminMasterDatabaseControl({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [demoMode]);
 
   useEffect(() => {
     void loadAll();
@@ -184,6 +278,115 @@ export function AdminMasterDatabaseControl({
     payload?: Record<string, unknown>,
     successMsg?: string
   ) => {
+    if (demoMode) {
+      if (entity === 'profile') {
+        if (method === 'DELETE') {
+          setProfiles((prev) => prev.filter((p) => p.id !== id));
+        } else {
+          setProfiles((prev) =>
+            prev.map((p) => {
+              if (p.id !== id) return p;
+              if (action === 'suspender') return { ...p, statusAprovacao: 'suspenso' };
+              if (action === 'reativar') return { ...p, statusAprovacao: 'aprovado' };
+              return {
+                ...p,
+                razaoSocial: String(payload?.razaoSocial ?? p.razaoSocial),
+                nomeFantasia: String(payload?.nomeFantasia ?? p.nomeFantasia),
+                role: (payload?.role as UserProfile['role']) ?? p.role,
+                cpf: typeof payload?.cpf === 'string' ? payload.cpf : p.cpf,
+                cnpj: typeof payload?.cnpj === 'string' ? payload.cnpj : p.cnpj,
+                telefone: typeof payload?.telefone === 'string' ? payload.telefone : p.telefone,
+                limiteCreditoEscrow:
+                  payload?.limiteCreditoEscrow !== undefined
+                    ? Number(payload.limiteCreditoEscrow)
+                    : p.limiteCreditoEscrow,
+                statusAprovacao:
+                  (payload?.statusAprovacao as UserProfile['statusAprovacao']) ??
+                  p.statusAprovacao,
+              };
+            })
+          );
+        }
+      } else if (entity === 'auction') {
+        if (method === 'DELETE') {
+          setAuctions((prev) => prev.filter((a) => a.id !== id));
+        } else {
+          setAuctions((prev) =>
+            prev.map((a) => {
+              if (a.id !== id) return a;
+              if (action === 'suspender') return { ...a, status: 'cancelado' };
+              if (action === 'reativar') return { ...a, status: 'ativo' };
+              return {
+                ...a,
+                titulo: String(payload?.titulo ?? a.titulo),
+                status: String(payload?.status ?? a.status),
+                tipoVenda: String(payload?.tipoVenda ?? a.tipoVenda),
+                lanceAtual:
+                  payload?.lanceAtual !== undefined ? Number(payload.lanceAtual) : a.lanceAtual,
+                totalCaixas:
+                  payload?.totalCaixas !== undefined ? Number(payload.totalCaixas) : a.totalCaixas,
+              };
+            })
+          );
+        }
+      } else if (entity === 'order') {
+        if (method === 'DELETE') {
+          setOrders((prev) => prev.filter((o) => o.id !== id));
+        } else {
+          setOrders((prev) =>
+            prev.map((o) => {
+              if (o.id !== id) return o;
+              if (action === 'suspender') {
+                return {
+                  ...o,
+                  statusPagamento: 'estornado',
+                  statusLogistica: 'divergencia',
+                  emDisputa: true,
+                };
+              }
+              return {
+                ...o,
+                statusPagamento: String(payload?.statusPagamento ?? o.statusPagamento),
+                statusLogistica: String(payload?.statusLogistica ?? o.statusLogistica),
+                valorTotalArremate:
+                  payload?.valorTotalArremate !== undefined
+                    ? Number(payload.valorTotalArremate)
+                    : o.valorTotalArremate,
+              };
+            })
+          );
+        }
+      } else if (entity === 'proposal') {
+        if (method === 'DELETE') {
+          setProposals((prev) => prev.filter((pr) => pr.id !== id));
+        } else {
+          setProposals((prev) =>
+            prev.map((pr) =>
+              pr.id === id ? { ...pr, status: String(payload?.status ?? 'recusada') } : pr
+            )
+          );
+        }
+      } else if (entity === 'bid' && method === 'DELETE') {
+        setBids((prev) => prev.filter((b) => b.id !== id));
+      } else if (entity === 'category') {
+        if (method === 'DELETE') {
+          setCategories((prev) => prev.filter((c) => c.id !== id));
+        } else {
+          setCategories((prev) =>
+            prev.map((c) =>
+              c.id === id ? { ...c, ativo: Boolean(payload?.ativo ?? !c.ativo) } : c
+            )
+          );
+        }
+      }
+      setConfirmDeleteKey(null);
+      setFeedback({
+        type: 'ok',
+        text: `[Modo Modelo] ${successMsg || 'Simulação aplicada na página demonstrativa (banco real preservado).'}`,
+      });
+      return true;
+    }
+
     setBusyId(`${entity}:${id}`);
     setFeedback(null);
     try {
@@ -350,7 +553,7 @@ export function AdminMasterDatabaseControl({
         </button>
       </div>
 
-      {!adminKeyConfigured && (
+      {!adminKeyConfigured && !demoMode && (
         <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-semibold">
           Aviso operacional: `SUPABASE_SERVICE_ROLE_KEY` não está configurada no servidor. Alterações e suspensões no banco `public.*` funcionam normalmente pela sessão Admin Master, mas a exclusão definitiva na tabela interna `auth.users` requer `SUPABASE_SERVICE_ROLE_KEY` configurada na Vercel.
         </div>

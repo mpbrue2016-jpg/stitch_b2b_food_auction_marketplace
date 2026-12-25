@@ -34,7 +34,10 @@ export async function middleware(request: NextRequest) {
   const isProtected = isStrictAdmin || isDemoExplorable;
 
   if (!isSupabaseReady) {
-    if (isStrictAdmin || (isDemoExplorable && envParam === 'original')) {
+    if (
+      (isStrictAdmin && envParam !== 'modelo') ||
+      (isDemoExplorable && envParam === 'original')
+    ) {
       const loginUrl = new URL('/login', request.url);
       if (isStrictAdmin) loginUrl.searchParams.set('tab', 'admin');
       loginUrl.searchParams.set('redirect', pathname);
@@ -83,9 +86,8 @@ export async function middleware(request: NextRequest) {
   }
 
   if (!user) {
-    // Visitante pode explorar fluxos em Ambiente Modelo sem login, exceto Painel Admin Master
-    // ou quando exigir explicitamente ?env=original
-    if (isDemoExplorable && envParam !== 'original') {
+    // Visitante pode explorar fluxos em Ambiente Modelo sem login, inclusive Painel Admin quando ?env=modelo
+    if (envParam === 'modelo' || (isDemoExplorable && envParam !== 'original')) {
       return response;
     }
     const loginUrl = new URL('/login', request.url);
@@ -152,15 +154,15 @@ export async function middleware(request: NextRequest) {
     role = 'comprador';
   }
 
-  // Painel Admin Master é sempre restrito à role admin
+  // Se o usuário logado pediu explícito ?env=modelo nas telas exploráveis (ou Painel Admin em demonstração), permite visualização didática
+  if (envParam === 'modelo' && (isDemoExplorable || isStrictAdmin)) {
+    return response;
+  }
+
+  // Painel Admin Master real é sempre restrito à role admin
   if (isStrictAdmin && role !== 'admin') {
     const target = role === 'fornecedor' ? '/painel/fornecedor' : '/painel/comprador';
     return NextResponse.redirect(new URL(target, request.url));
-  }
-
-  // Se o usuário logado pediu explícito ?env=modelo nas telas exploráveis, permite visualização didática
-  if (envParam === 'modelo' && isDemoExplorable) {
-    return response;
   }
 
   if (pathname.startsWith('/painel/comissoes') && role !== 'admin' && envParam !== 'modelo') {
