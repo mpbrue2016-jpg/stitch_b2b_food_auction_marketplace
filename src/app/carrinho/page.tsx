@@ -40,7 +40,7 @@ export default function CarrinhoPage() {
         .then((catsData) => {
           if (Array.isArray(catsData?.categories)) setCategories(catsData.categories);
         })
-        .catch(() => {})
+        .catch(() => { })
         .finally(() => setLoading(false));
       return;
     }
@@ -74,8 +74,8 @@ export default function CarrinhoPage() {
     freightTypes.length > 1
       ? 'Misto (FOB / CIF)'
       : freightTypes[0] === 'CIF'
-      ? 'CIF (Entrega pela Indústria)'
-      : 'FOB (A retirar no CD)';
+        ? 'CIF (Entrega pela Indústria)'
+        : 'FOB (A retirar no CD)';
 
   const [split, setSplit] = useState<SplitCalculationResult>(() =>
     calculateSplit(0, 0)
@@ -341,8 +341,8 @@ export default function CarrinhoPage() {
                 {isDemoMode
                   ? 'Simular Checkout Escrow (Modelo)'
                   : cartItems.length > 1
-                  ? `Prosseguir para Checkout (${cartItems.length} lotes)`
-                  : 'Prosseguir para Checkout'}
+                    ? `Prosseguir para Checkout (${cartItems.length} lotes)`
+                    : 'Prosseguir para Checkout'}
               </span>
             </button>
           </div>
