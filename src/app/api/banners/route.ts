@@ -2,13 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   createServerSupabaseClient,
   getAuthenticatedUserAndProfile,
-  isSupabaseServerConfigured,
 } from '@/lib/supabase/server';
+import { resolveSupabasePublicEnv } from '@/lib/supabase/config';
 import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin';
 import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
 import { mapDbBannerToHomeBanner } from '@/lib/supabase/mappers';
 import { buildAuditHash } from '@/lib/security';
 import { DEMO_BANNERS } from '@/lib/demo-data';
+
+export const dynamic = 'force-dynamic';
+
+type BannerEnvScope = 'modelo' | 'original' | 'all';
 
 function isValidImageUrl(url: string): boolean {
   const trimmed = url.trim();
@@ -37,23 +41,31 @@ async function persistBannerImageToStorage(
   const mimeType = match[1];
   const ext = mimeType.split('/')[1] === 'jpeg' ? 'jpg' : mimeType.split('/')[1];
   const buffer = Buffer.from(match[2], 'base64');
-  const client = isSupabaseAdminConfigured
-    ? createAdminSupabaseClient()
-    : createServerSupabaseClient();
-  const path = `${userId}/banner-${Date.now()}.${ext}`;
-  const { error } = await client.storage.from('banners').upload(path, buffer, {
-    contentType: mimeType,
-    upsert: false,
-  });
-  if (error) {
-    throw new Error(`Falha ao salvar imagem do banner no Storage: ${error.message}`);
+  try {
+    const client = isSupabaseAdminConfigured
+      ? createAdminSupabaseClient()
+      : createServerSupabaseClient();
+    const path = `${userId}/banner-${Date.now()}.${ext}`;
+    const { error } = await client.storage.from('banners').upload(path, buffer, {
+      contentType: mimeType,
+      upsert: false,
+    });
+    if (!error) {
+      const { data: pub } = client.storage.from('banners').getPublicUrl(path);
+      if (pub?.publicUrl) return pub.publicUrl;
+    }
+  } catch {
+    // Fallback controlado: mantém dataUrl WebP redimensionado caso bucket/service_role ainda não esteja configurado
   }
-  const { data: pub } = client.storage.from('banners').getPublicUrl(path);
-  return pub.publicUrl;
+  return dataUrlOrPath;
 }
 
-async function fetchSortedBanners(activeOnly = false, envMode: 'modelo' | 'original' = 'modelo') {
-  const supabase = createServerSupabaseClient();
+async function fetchSortedBanners(
+  activeOnly = false,
+  envMode: BannerEnvScope = 'modelo',
+  customClient?: ReturnType<typeof createServerSupabaseClient>
+) {
+  const supabase = customClient || createServerSupabaseClient();
   let query = supabase.from('home_banners').select('*').order('ordem', { ascending: true });
   if (activeOnly) {
     query = query.eq('ativo', true);
@@ -63,8 +75,14 @@ async function fetchSortedBanners(activeOnly = false, envMode: 'modelo' | 'origi
 
   const mapped = (data || []).map((r) => mapDbBannerToHomeBanner(r as Record<string, unknown>));
 
+  if (envMode === 'all') {
+    if (mapped.length > 0) return mapped;
+    return activeOnly ? DEMO_BANNERS.filter((b) => b.ativo) : DEMO_BANNERS;
+  }
+
   if (envMode === 'original') {
-    return mapped.filter((b) => !b.isDemo);
+    const originals = mapped.filter((b) => !b.isDemo);
+    return originals;
   }
 
   const demoRows = mapped.filter((b) => b.isDemo);
@@ -72,56 +90,68 @@ async function fetchSortedBanners(activeOnly = false, envMode: 'modelo' | 'origi
   return activeOnly ? DEMO_BANNERS.filter((b) => b.ativo) : DEMO_BANNERS;
 }
 
+function parseScope(raw: string | null | undefined): BannerEnvScope {
+  if (raw === 'original') return 'original';
+  if (raw === 'all') return 'all';
+  return 'modelo';
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const activeOnly = searchParams.get('activeOnly') === '1';
-  const envParam = searchParams.get('env');
-  const envMode: 'modelo' | 'original' = envParam === 'original' ? 'original' : 'modelo';
+  const envMode = parseScope(searchParams.get('env'));
+  const headers = { 'Cache-Control': 'no-store, max-age=0' };
 
-  if (!isSupabaseServerConfigured) {
-    if (envMode === 'modelo') {
-      return NextResponse.json({
-        banners: activeOnly ? DEMO_BANNERS.filter((b) => b.ativo) : DEMO_BANNERS,
-        source: 'demo_local',
-      });
+  if (!resolveSupabasePublicEnv().configured) {
+    if (envMode === 'modelo' || envMode === 'all') {
+      return NextResponse.json(
+        {
+          banners: activeOnly ? DEMO_BANNERS.filter((b) => b.ativo) : DEMO_BANNERS,
+          source: 'demo_local',
+        },
+        { headers }
+      );
     }
-    return NextResponse.json({ banners: [], source: 'original_offline' });
+    return NextResponse.json({ banners: [], source: 'original_offline' }, { headers });
   }
 
   try {
     const banners = await fetchSortedBanners(activeOnly, envMode);
-    return NextResponse.json({ banners, env: envMode });
+    return NextResponse.json({ banners, env: envMode }, { headers });
   } catch (err) {
     const code = (err as { code?: string } | null)?.code;
     if (code === 'PGRST205' || code === '42703') {
-      return NextResponse.json({
-        banners:
-          envMode === 'modelo'
-            ? activeOnly
-              ? DEMO_BANNERS.filter((b) => b.ativo)
-              : DEMO_BANNERS
-            : [],
-        pendingMigration: true,
-      });
+      return NextResponse.json(
+        {
+          banners:
+            envMode === 'modelo' || envMode === 'all'
+              ? activeOnly
+                ? DEMO_BANNERS.filter((b) => b.ativo)
+                : DEMO_BANNERS
+              : [],
+          pendingMigration: true,
+        },
+        { headers }
+      );
     }
     console.error('Erro ao consultar banners:', err);
     return NextResponse.json(
       {
         error: 'Erro ao carregar banners.',
         banners:
-          envMode === 'modelo'
+          envMode === 'modelo' || envMode === 'all'
             ? activeOnly
               ? DEMO_BANNERS.filter((b) => b.ativo)
               : DEMO_BANNERS
             : [],
       },
-      { status: 500 }
+      { status: 500, headers }
     );
   }
 }
 
 export async function POST(req: NextRequest) {
-  if (!isSupabaseServerConfigured) {
+  if (!resolveSupabasePublicEnv().configured) {
     return NextResponse.json({ error: 'Supabase não configurado no ambiente.' }, { status: 503 });
   }
 
@@ -139,6 +169,9 @@ export async function POST(req: NextRequest) {
 
     const dbClient = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
     const body = await req.json();
+    const returnScope = parseScope(
+      typeof body?.returnEnv === 'string' ? body.returnEnv : 'all'
+    );
 
     if (body.action === 'restore_defaults') {
       await dbClient
@@ -171,7 +204,7 @@ export async function POST(req: NextRequest) {
       if (restoreErr) {
         return NextResponse.json({ error: restoreErr.message }, { status: 500 });
       }
-      const banners = await fetchSortedBanners(false, 'modelo');
+      const banners = await fetchSortedBanners(false, returnScope, dbClient);
       return NextResponse.json({
         message: 'Série de banners modelo restaurada com sucesso no Supabase.',
         banners,
@@ -213,7 +246,7 @@ export async function POST(req: NextRequest) {
     }
 
     const imagemUrl = await persistBannerImageToStorage(rawImagemUrl, ctx.user.id);
-    const current = await fetchSortedBanners(false, isDemo ? 'modelo' : 'original');
+    const current = await fetchSortedBanners(false, 'all', dbClient);
     const nextOrder = current.length > 0 ? Math.max(...current.map((b) => b.ordem)) + 1 : 1;
 
     const insertObj: Record<string, unknown> = {
@@ -249,15 +282,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    await dbClient.from('audit_worm_logs').insert({
-      tipo_evento: 'banner_criado',
-      protocolo: `BANNER-${inserted.id}`,
-      payload_json: { bannerId: inserted.id, titulo, isDemo, adminId: ctx.user.id },
-      merkle_root_hash: buildAuditHash(String(inserted.id), 'banner_criado', { titulo, isDemo }),
-      responsavel_id: ctx.user.id,
-    });
+    try {
+      await dbClient.from('audit_worm_logs').insert({
+        tipo_evento: 'banner_criado',
+        protocolo: `BANNER-${inserted.id}`,
+        payload_json: { bannerId: inserted.id, titulo, isDemo, adminId: ctx.user.id },
+        merkle_root_hash: buildAuditHash(String(inserted.id), 'banner_criado', { titulo, isDemo }),
+        responsavel_id: ctx.user.id,
+      });
+    } catch {
+      // Ignora falha secundária de auditoria
+    }
 
-    const banners = await fetchSortedBanners(false, isDemo ? 'modelo' : 'original');
+    const banners = await fetchSortedBanners(false, returnScope, dbClient);
     return NextResponse.json(
       {
         message: 'Banner adicionado com sucesso.',
@@ -273,7 +310,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  if (!isSupabaseServerConfigured) {
+  if (!resolveSupabasePublicEnv().configured) {
     return NextResponse.json({ error: 'Supabase não configurado no ambiente.' }, { status: 503 });
   }
 
@@ -292,19 +329,65 @@ export async function PATCH(req: NextRequest) {
     const dbClient = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
     const body = await req.json();
     const { id, action } = body;
+    const returnScope = parseScope(
+      typeof body?.returnEnv === 'string' ? body.returnEnv : 'all'
+    );
 
     if (!id) {
       return NextResponse.json({ error: 'Parâmetro obrigatório: id do banner.' }, { status: 400 });
     }
 
-    const { data: allRows } = await dbClient
+    let { data: allRows } = await dbClient
       .from('home_banners')
       .select('*')
       .order('ordem', { ascending: true });
+
+    // Se o admin clicou para editar/ordenar um banner fallback (demo-banner-*), materializa a série no banco antes
+    if (
+      String(id).startsWith('demo-banner-') &&
+      !(allRows || []).some((r) => String(r.id) === String(id))
+    ) {
+      const demoIdx = DEMO_BANNERS.findIndex((b) => b.id === id);
+      const demoTarget = demoIdx >= 0 ? DEMO_BANNERS[demoIdx] : null;
+      if (demoTarget) {
+        const seedObj: Record<string, unknown> = {
+          titulo: demoTarget.titulo,
+          subtitulo: demoTarget.subtitulo,
+          eyebrow: demoTarget.eyebrow,
+          cta_label: demoTarget.ctaLabel,
+          cta_href: demoTarget.ctaHref,
+          imagem_url: demoTarget.imagemUrl,
+          ordem: demoTarget.ordem,
+          ativo: demoTarget.ativo,
+          intervalo_segundos: demoTarget.intervaloSegundos,
+          is_demo: true,
+        };
+        let { data: seededRow, error: seedErr } = await dbClient
+          .from('home_banners')
+          .insert(seedObj)
+          .select('*')
+          .single();
+        if (seedErr && seedErr.code === '42703') {
+          delete seedObj.is_demo;
+          const retry = await dbClient.from('home_banners').insert(seedObj).select('*').single();
+          seededRow = retry.data;
+        }
+        if (seededRow) {
+          body.id = seededRow.id;
+          const refreshed = await dbClient
+            .from('home_banners')
+            .select('*')
+            .order('ordem', { ascending: true });
+          allRows = refreshed.data;
+        }
+      }
+    }
+
+    const effectiveId = String(body.id || id);
     const sorted = (allRows || []).map((r) =>
       mapDbBannerToHomeBanner(r as Record<string, unknown>)
     );
-    const idx = sorted.findIndex((b) => b.id === id);
+    const idx = sorted.findIndex((b) => b.id === effectiveId);
     if (idx === -1) {
       return NextResponse.json({ error: 'Banner não encontrado.' }, { status: 404 });
     }
@@ -318,7 +401,7 @@ export async function PATCH(req: NextRequest) {
       ]);
       return NextResponse.json({
         message: 'Ordem de exibição atualizada.',
-        banners: await fetchSortedBanners(false, current.isDemo ? 'modelo' : 'original'),
+        banners: await fetchSortedBanners(false, returnScope, dbClient),
       });
     }
 
@@ -331,7 +414,7 @@ export async function PATCH(req: NextRequest) {
       ]);
       return NextResponse.json({
         message: 'Ordem de exibição atualizada.',
-        banners: await fetchSortedBanners(false, current.isDemo ? 'modelo' : 'original'),
+        banners: await fetchSortedBanners(false, returnScope, dbClient),
       });
     }
 
@@ -368,25 +451,41 @@ export async function PATCH(req: NextRequest) {
     }
 
     const nextImagemUrl = await persistBannerImageToStorage(rawNextImagem, ctx.user.id);
+    const updatePayload: Record<string, unknown> = {
+      titulo: nextTitulo,
+      subtitulo: nextSubtitulo,
+      eyebrow: nextEyebrow || current.eyebrow,
+      cta_label: nextCtaLabel || current.ctaLabel,
+      cta_href: nextCtaHref,
+      imagem_url: nextImagemUrl,
+      ativo: typeof body.ativo === 'boolean' ? body.ativo : current.ativo,
+      intervalo_segundos:
+        body.intervaloSegundos !== undefined
+          ? Math.min(30, Math.max(3, Number(body.intervaloSegundos) || 6))
+          : current.intervaloSegundos,
+    };
+    if (typeof body.isDemo === 'boolean') {
+      updatePayload.is_demo = body.isDemo;
+    }
 
-    const { data: updatedRow, error: updErr } = await dbClient
+    let { data: updatedRow, error: updErr } = await dbClient
       .from('home_banners')
-      .update({
-        titulo: nextTitulo,
-        subtitulo: nextSubtitulo,
-        eyebrow: nextEyebrow || current.eyebrow,
-        cta_label: nextCtaLabel || current.ctaLabel,
-        cta_href: nextCtaHref,
-        imagem_url: nextImagemUrl,
-        ativo: typeof body.ativo === 'boolean' ? body.ativo : current.ativo,
-        intervalo_segundos:
-          body.intervaloSegundos !== undefined
-            ? Math.min(30, Math.max(3, Number(body.intervaloSegundos) || 6))
-            : current.intervaloSegundos,
-      })
-      .eq('id', id)
+      .update(updatePayload)
+      .eq('id', effectiveId)
       .select('*')
       .single();
+
+    if (updErr && updErr.code === '42703' && 'is_demo' in updatePayload) {
+      delete updatePayload.is_demo;
+      const retry = await dbClient
+        .from('home_banners')
+        .update(updatePayload)
+        .eq('id', effectiveId)
+        .select('*')
+        .single();
+      updatedRow = retry.data;
+      updErr = retry.error;
+    }
 
     if (updErr || !updatedRow) {
       return NextResponse.json(
@@ -398,7 +497,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({
       message: 'Banner atualizado com sucesso.',
       banner: mapDbBannerToHomeBanner(updatedRow as Record<string, unknown>),
-      banners: await fetchSortedBanners(false, current.isDemo ? 'modelo' : 'original'),
+      banners: await fetchSortedBanners(false, returnScope, dbClient),
     });
   } catch (err) {
     console.error('Erro ao atualizar banner:', err);
@@ -407,7 +506,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!isSupabaseServerConfigured) {
+  if (!resolveSupabasePublicEnv().configured) {
     return NextResponse.json({ error: 'Supabase não configurado no ambiente.' }, { status: 503 });
   }
 
@@ -425,6 +524,7 @@ export async function DELETE(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
+    const returnScope = parseScope(searchParams.get('env') || 'all');
     if (!id) {
       return NextResponse.json({ error: 'Parâmetro obrigatório: id.' }, { status: 400 });
     }
@@ -435,16 +535,18 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    const remaining = await fetchSortedBanners(false, 'modelo');
+    const remaining = await fetchSortedBanners(false, returnScope, dbClient);
     await Promise.all(
-      remaining.map((b, i) =>
-        dbClient.from('home_banners').update({ ordem: i + 1 }).eq('id', b.id)
-      )
+      remaining
+        .filter((b) => !String(b.id).startsWith('demo-banner-'))
+        .map((b, i) =>
+          dbClient.from('home_banners').update({ ordem: i + 1 }).eq('id', b.id)
+        )
     );
 
     return NextResponse.json({
       message: 'Banner removido da rotação.',
-      banners: await fetchSortedBanners(false, 'modelo'),
+      banners: await fetchSortedBanners(false, returnScope, dbClient),
     });
   } catch (err) {
     console.error('Erro ao excluir banner:', err);

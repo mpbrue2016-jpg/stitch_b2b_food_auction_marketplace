@@ -101,6 +101,12 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
       data: { entity: 'profile', id: '00000000-0000-0000-0000-000000000001', action: 'suspender' },
     });
     expect(adminControlPatch.status()).toBe(401);
+
+    const bannersAll = await request.get('/api/banners?env=all');
+    expect(bannersAll.status()).toBe(200);
+    const bannersAllJson = await bannersAll.json();
+    expect(Array.isArray(bannersAllJson.banners)).toBe(true);
+    expect(bannersAllJson.banners.length).toBeGreaterThan(0);
   });
 
   test('Layout Mobile (390x844) sem overflow horizontal e menu drawer funcional', async ({ page }) => {

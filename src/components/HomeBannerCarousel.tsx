@@ -30,14 +30,14 @@ export const HomeBannerCarousel: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => {
+  const fetchActiveBanners = useCallback(() => {
     let active = true;
-    setLoading(true);
     fetch(`/api/banners?activeOnly=1&env=${envMode}`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (active && Array.isArray(data?.banners)) {
           setBanners(data.banners);
+          setFailedImages({});
           setCurrentIndex(0);
         }
       })
@@ -49,6 +49,19 @@ export const HomeBannerCarousel: React.FC = () => {
       active = false;
     };
   }, [envMode]);
+
+  useEffect(() => {
+    setLoading(true);
+    const cancel = fetchActiveBanners();
+    const onUpdated = () => {
+      fetchActiveBanners();
+    };
+    window.addEventListener('varejista:banners-updated', onUpdated);
+    return () => {
+      cancel();
+      window.removeEventListener('varejista:banners-updated', onUpdated);
+    };
+  }, [fetchActiveBanners]);
 
   const total = banners.length;
   const safeIndex = total > 0 ? currentIndex % total : 0;
@@ -129,6 +142,7 @@ export const HomeBannerCarousel: React.FC = () => {
                 alt={banner.titulo}
                 fill
                 priority={idx === 0}
+                unoptimized={imgSrc.startsWith('data:') || imgSrc.startsWith('https://')}
                 sizes="(max-width: 768px) 100vw, 1280px"
                 quality={90}
                 referrerPolicy="no-referrer"

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -56,6 +56,7 @@ interface BannerFormState {
   imagemUrl: string;
   intervaloSegundos: number;
   ativo: boolean;
+  isDemo: boolean;
 }
 
 const EMPTY_FORM: BannerFormState = {
@@ -67,6 +68,7 @@ const EMPTY_FORM: BannerFormState = {
   imagemUrl: '/images/banners/banner-pequenos-mercados.jpg',
   intervaloSegundos: 6,
   ativo: true,
+  isDemo: false,
 };
 
 async function resizeFileTo16x9Webp(file: File): Promise<string> {
@@ -111,6 +113,7 @@ async function resizeFileTo16x9Webp(file: File): Promise<string> {
 
 export const AdminBannerManager: React.FC = () => {
   const [banners, setBanners] = useState<HomeBanner[]>([]);
+  const [envFilter, setEnvFilter] = useState<'all' | 'original' | 'modelo'>('all');
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<BannerFormState>(EMPTY_FORM);
@@ -120,10 +123,16 @@ export const AdminBannerManager: React.FC = () => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const loadBanners = async () => {
+  const notifyHomeCarousel = () => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('varejista:banners-updated'));
+    }
+  };
+
+  const loadBanners = useCallback(async (scope: 'all' | 'original' | 'modelo' = envFilter) => {
     setLoading(true);
     try {
-      const res = await fetch('/api/banners', { cache: 'no-store' });
+      const res = await fetch(`/api/banners?env=${scope}`, { cache: 'no-store' });
       const data = res.ok ? await res.json() : null;
       if (Array.isArray(data?.banners)) {
         setBanners(data.banners);
@@ -133,15 +142,18 @@ export const AdminBannerManager: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [envFilter]);
 
   useEffect(() => {
-    loadBanners();
-  }, []);
+    void loadBanners(envFilter);
+  }, [envFilter, loadBanners]);
 
   const resetForm = () => {
     setEditingId(null);
-    setForm(EMPTY_FORM);
+    setForm({
+      ...EMPTY_FORM,
+      isDemo: envFilter === 'modelo',
+    });
     setErrorMsg(null);
   };
 
@@ -156,6 +168,7 @@ export const AdminBannerManager: React.FC = () => {
       imagemUrl: banner.imagemUrl,
       intervaloSegundos: banner.intervaloSegundos,
       ativo: banner.ativo,
+      isDemo: Boolean(banner.isDemo),
     });
     setNotice(null);
     setErrorMsg(null);
@@ -175,12 +188,16 @@ export const AdminBannerManager: React.FC = () => {
           dataUrl,
           fileName: file.name.replace(/\.[^.]+$/, '') + '.webp',
         }),
-      });
-      const uploadData = await uploadRes.json().catch(() => null);
-      if (uploadRes.ok && uploadData?.url) {
+      }).catch(() => null);
+      const uploadData = uploadRes ? await uploadRes.json().catch(() => null) : null;
+      if (uploadRes?.ok && uploadData?.url) {
         setForm((prev) => ({ ...prev, imagemUrl: uploadData.url }));
       } else {
-        setErrorMsg(uploadData?.error || 'Não foi possível enviar a imagem para o Storage.');
+        // Mantém a imagem WebP redimensionada diretamente no banner caso o Storage ainda não esteja acessível
+        setForm((prev) => ({ ...prev, imagemUrl: dataUrl }));
+        setNotice(
+          'Imagem carregada em modo direto (16:9 WebP). Clique em salvar/publicar para gravar no banco.'
+        );
       }
     } catch {
       setErrorMsg('Formato de imagem inválido. Utilize JPG, PNG ou WEBP.');
@@ -197,10 +214,13 @@ export const AdminBannerManager: React.FC = () => {
 
     try {
       const isEdit = Boolean(editingId);
+      const payload = isEdit
+        ? { id: editingId, returnEnv: envFilter, ...form }
+        : { returnEnv: envFilter, ...form };
       const res = await fetch('/api/banners', {
         method: isEdit ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(isEdit ? { id: editingId, ...form } : form),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
 
@@ -213,10 +233,11 @@ export const AdminBannerManager: React.FC = () => {
       if (Array.isArray(data?.banners)) {
         setBanners(data.banners);
       }
+      notifyHomeCarousel();
       setNotice(
         isEdit
-          ? 'Banner atualizado na série rotativa da Home.'
-          : 'Novo banner publicado na série rotativa da Home.'
+          ? 'Banner atualizado e sincronizado com a Home.'
+          : 'Novo banner publicado e sincronizado com a Home.'
       );
       resetForm();
     } catch {
@@ -232,11 +253,12 @@ export const AdminBannerManager: React.FC = () => {
       const res = await fetch('/api/banners', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: banner.id, ativo: !banner.ativo }),
+        body: JSON.stringify({ id: banner.id, ativo: !banner.ativo, returnEnv: envFilter }),
       });
       const data = await res.json();
       if (res.ok && Array.isArray(data?.banners)) {
         setBanners(data.banners);
+        notifyHomeCarousel();
         setNotice(
           `Banner "${banner.titulo}" ${!banner.ativo ? 'ativado' : 'pausado'} na Home.`
         );
@@ -254,11 +276,12 @@ export const AdminBannerManager: React.FC = () => {
       const res = await fetch('/api/banners', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, action: direction }),
+        body: JSON.stringify({ id, action: direction, returnEnv: envFilter }),
       });
       const data = await res.json();
       if (res.ok && Array.isArray(data?.banners)) {
         setBanners(data.banners);
+        notifyHomeCarousel();
       } else {
         setErrorMsg(data?.error || 'Não foi possível reordenar o banner.');
       }
@@ -270,7 +293,7 @@ export const AdminBannerManager: React.FC = () => {
   const handleDelete = async (id: string) => {
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/banners?id=${encodeURIComponent(id)}`, {
+      const res = await fetch(`/api/banners?id=${encodeURIComponent(id)}&env=${envFilter}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -278,6 +301,7 @@ export const AdminBannerManager: React.FC = () => {
         setBanners(data.banners);
         setConfirmDeleteId(null);
         if (editingId === id) resetForm();
+        notifyHomeCarousel();
         setNotice('Banner removido da série rotativa.');
       } else {
         setErrorMsg(data?.error || 'Não foi possível excluir o banner.');
@@ -293,11 +317,12 @@ export const AdminBannerManager: React.FC = () => {
       const res = await fetch('/api/banners', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'restore_defaults' }),
+        body: JSON.stringify({ action: 'restore_defaults', returnEnv: envFilter }),
       });
       const data = await res.json();
       if (res.ok && Array.isArray(data?.banners)) {
         setBanners(data.banners);
+        notifyHomeCarousel();
         resetForm();
         setNotice('Série de banners modelo restaurada na Home.');
       } else {
@@ -332,6 +357,23 @@ export const AdminBannerManager: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <select
+            value={envFilter}
+            onChange={(e) => setEnvFilter(e.target.value as 'all' | 'original' | 'modelo')}
+            aria-label="Filtrar banners por ambiente"
+            className="px-3 py-2 rounded-xl border border-outline-variant/50 bg-surface-container-low font-bold text-on-surface"
+          >
+            <option value="all">Todos os Banners</option>
+            <option value="original">Somente Original (Produção)</option>
+            <option value="modelo">Somente Modelo (Demo)</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => void loadBanners(envFilter)}
+            className="px-3 py-2 rounded-xl border border-outline-variant/50 hover:bg-surface-container text-on-surface font-bold transition-colors"
+          >
+            Atualizar
+          </button>
           <button
             type="button"
             onClick={handleRestoreDefaults}
@@ -414,6 +456,10 @@ export const AdminBannerManager: React.FC = () => {
                       src={banner.imagemUrl}
                       alt={banner.titulo}
                       fill
+                      unoptimized={
+                        banner.imagemUrl.startsWith('data:') ||
+                        banner.imagemUrl.startsWith('https://')
+                      }
                       sizes="(max-width: 640px) 100vw, 144px"
                       referrerPolicy="no-referrer"
                       className="object-cover"
@@ -426,6 +472,16 @@ export const AdminBannerManager: React.FC = () => {
                   {/* Metadata */}
                   <div className="flex-1 min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-on-surface-variant">
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          banner.isDemo
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-emerald-100 text-emerald-900'
+                        }`}
+                      >
+                        {banner.isDemo ? 'Modelo' : 'Original'}
+                      </span>
+                      <span aria-hidden="true">·</span>
                       <span
                         className={`font-bold ${
                           banner.ativo ? 'text-secondary' : 'text-error'
@@ -551,6 +607,10 @@ export const AdminBannerManager: React.FC = () => {
               src={form.imagemUrl || '/images/banners/banner-atacado-pallets.jpg'}
               alt={form.titulo || 'Pré-visualização do banner'}
               fill
+              unoptimized={
+                (form.imagemUrl || '').startsWith('data:') ||
+                (form.imagemUrl || '').startsWith('https://')
+              }
               sizes="(max-width: 1024px) 100vw, 480px"
               referrerPolicy="no-referrer"
               className="object-cover"
@@ -729,15 +789,28 @@ export const AdminBannerManager: React.FC = () => {
             </div>
           </div>
 
-          <label className="flex items-center gap-2 pt-1 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={form.ativo}
-              onChange={(e) => setForm((prev) => ({ ...prev, ativo: e.target.checked }))}
-              className="w-4 h-4 rounded border-outline-variant accent-primary"
-            />
-            <span className="font-bold text-on-surface">Exibir imediatamente na Home</span>
-          </label>
+          <div className="space-y-1.5 pt-1">
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={form.ativo}
+                onChange={(e) => setForm((prev) => ({ ...prev, ativo: e.target.checked }))}
+                className="w-4 h-4 rounded border-outline-variant accent-primary"
+              />
+              <span className="font-bold text-on-surface">Exibir imediatamente na Home</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={form.isDemo}
+                onChange={(e) => setForm((prev) => ({ ...prev, isDemo: e.target.checked }))}
+                className="w-4 h-4 rounded border-outline-variant accent-amber-600"
+              />
+              <span className="font-semibold text-on-surface-variant">
+                Exibir no Ambiente Modelo (desmarcado = Ambiente Original / Produção)
+              </span>
+            </label>
+          </div>
 
           <button
             type="submit"
