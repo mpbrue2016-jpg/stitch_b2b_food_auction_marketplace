@@ -10,6 +10,7 @@ import { AdminBannerManager } from '@/components/AdminBannerManager';
 import { AdminConnectionChecker } from '@/components/AdminConnectionChecker';
 import { AdminSettingsCard } from '@/components/AdminSettingsCard';
 import { AdminGtinIntegrationPanel } from '@/components/AdminGtinIntegrationPanel';
+import { AdminMasterDatabaseControl } from '@/components/AdminMasterDatabaseControl';
 import { NotificationsInboxCard } from '@/components/AccountGovernanceSection';
 import { generateFinancialSummary } from '@/lib/commission-engine';
 import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
@@ -1012,6 +1013,9 @@ export default function PainelAdminPage() {
           </table>
         </div>
       </div>
+
+      {/* Controle Total Master do Banco de Dados & Usuários (Compra e Venda) */}
+      <AdminMasterDatabaseControl onExternalSync={() => void loadAdminData()} />
 
       {/* Central de Alertas Admin */}
       <NotificationsInboxCard />

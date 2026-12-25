@@ -32,7 +32,7 @@ export interface UserProfile {
     logradouro: string;
   };
   limiteCreditoEscrow: number;
-  statusAprovacao: 'aprovado' | 'em_analise' | 'pendente';
+  statusAprovacao: 'aprovado' | 'em_analise' | 'pendente' | 'suspenso' | 'rejeitado';
   dataCadastro: string;
 }
 

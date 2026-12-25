@@ -94,6 +94,13 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
     const healthJson = await healthRes.json();
     expect(healthJson.ok).toBe(true);
     expect(healthJson.supabaseConfigured).toBe(true);
+
+    const adminControlGet = await request.get('/api/admin/controle');
+    expect(adminControlGet.status()).toBe(401);
+    const adminControlPatch = await request.patch('/api/admin/controle', {
+      data: { entity: 'profile', id: '00000000-0000-0000-0000-000000000001', action: 'suspender' },
+    });
+    expect(adminControlPatch.status()).toBe(401);
   });
 
   test('Layout Mobile (390x844) sem overflow horizontal e menu drawer funcional', async ({ page }) => {

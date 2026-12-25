@@ -187,6 +187,17 @@ export default function LoginPage() {
         return;
       }
 
+      if (dbProfile.statusAprovacao === 'suspenso' || dbProfile.statusAprovacao === 'rejeitado') {
+        await runtimeSupabase.auth.signOut();
+        setAuthError(
+          dbProfile.statusAprovacao === 'suspenso'
+            ? 'Esta conta foi suspensa pela Administração Master. Entre em contato com o suporte para regularização.'
+            : 'Esta conta foi bloqueada pela auditoria de compliance.'
+        );
+        setLoading(false);
+        return;
+      }
+
       const actualRole = dbProfile.role as 'comprador' | 'fornecedor' | 'admin';
       if (actualRole === 'admin') {
         if (cleanDoc.length === 11 && !exclusiveKeyRequired) {
