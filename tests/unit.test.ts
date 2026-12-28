@@ -25,6 +25,7 @@ import { resolveSupabasePublicEnv } from '../src/lib/supabase/config.ts';
 import { validateDocumentInput } from '../src/lib/format.ts';
 import { validateStrongPassword } from '../src/lib/password-policy.ts';
 import { evaluateReceitaCnpjRecord, normalizeSituacaoCadastral } from '../src/lib/cnpj-receita.ts';
+import { DEMO_AD_PRICING_PLANS, DEMO_PAID_ANNOUNCEMENTS } from '../src/lib/demo-data.ts';
 
 test('commission-engine: calculateSplit calcula comissão, repasse líquido e taxa Escrow', () => {
   const res = calculateSplit(10000, 'leilao', 6, 15);
@@ -388,4 +389,31 @@ test('cnpj-receita: aprova apenas CNPJ ATIVO e bloqueia BAIXADA, SUSPENSA, INAPT
     assert.equal(active.data.verified, true);
     assert.equal(active.data.situacaoCadastral, 'ATIVA');
   }
+});
+
+test('anuncios-pagos: tabela de preços cobre produtos e serviços e gera PIX direto ao Marketplace', () => {
+  assert.ok(DEMO_AD_PRICING_PLANS.length >= 4);
+  const targets = new Set(DEMO_AD_PRICING_PLANS.map((p) => p.tipoAlvo));
+  assert.equal(targets.has('produto'), true);
+  assert.equal(targets.has('servico'), true);
+  assert.equal(targets.has('ambos'), true);
+
+  for (const plan of DEMO_AD_PRICING_PLANS) {
+    assert.ok(plan.preco > 0);
+    assert.ok(plan.duracaoDias >= 7);
+    const pix = generatePixEmvPayload({
+      amount: plan.preco,
+      txid: 'ANU20260001',
+      pixKey: 'marketplace@varejistaonline.com.br',
+      description: `ANUNCIO ${plan.slug}`,
+      merchantName: 'VAREJISTA ONLINE MKT',
+    });
+    assert.ok(pix.startsWith('000201'));
+    assert.ok(pix.includes('br.gov.bcb.pix'));
+    assert.ok(pix.includes('marketplace@varejistaonline.com.br'));
+  }
+
+  const tiposDemo = new Set(DEMO_PAID_ANNOUNCEMENTS.map((a) => a.tipo));
+  assert.equal(tiposDemo.has('produto'), true);
+  assert.equal(tiposDemo.has('servico'), true);
 });

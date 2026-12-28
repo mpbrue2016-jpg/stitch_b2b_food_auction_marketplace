@@ -93,6 +93,9 @@ function CatalogoContent() {
     } else if (filtroParam === 'giro_rapido') {
       setShelfFilter('giro_rapido');
       setSortBy('margem');
+    } else if (filtroParam === 'pequenos_mercados') {
+      setShelfFilter('pequenos_mercados');
+      setSortBy('preco');
     } else {
       setShelfFilter('todas');
     }
@@ -130,7 +133,9 @@ function CatalogoContent() {
 
       const matchShelf =
         shelfFilter === 'todas' ||
-        (shelfFilter === 'atencao_ou_curta'
+        (shelfFilter === 'pequenos_mercados'
+          ? lot.produto.paletes <= 2 || lot.produto.totalCaixas <= 80 || lot.lanceAtual <= 5000
+          : shelfFilter === 'atencao_ou_curta'
           ? ['atencao', 'giro_rapido', 'critica'].includes(lot.produto.statusShelfLife)
           : lot.produto.statusShelfLife === shelfFilter ||
             (shelfFilter === 'giro_rapido' && lot.tipoVenda === 'giro_rapido'));

@@ -262,8 +262,9 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
     page,
   }) => {
     await page.goto('/painel/fornecedor');
-    await expect(page.getByRole('link', { name: /Liquidar Estoque Parado/i })).toBeVisible();
-    await page.getByRole('link', { name: /Liquidar Estoque Parado/i }).click();
+    const liquidarLink = page.getByRole('link', { name: /Liquidar Estoque Parado/i }).first();
+    await expect(liquidarLink).toBeVisible();
+    await liquidarLink.click();
 
     await expect(page).toHaveURL(/\/produtos\/novo\?modelo=pequeno_mercado/);
     await expect(
@@ -288,5 +289,32 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
     await page.getByRole('button', { name: /Modelo: Pequeno Mercado \(Estoque Parado\)/i }).click();
     await page.getByRole('button', { name: /Simular Publicação no Ambiente Modelo/i }).click();
     await expect(page.getByText(/SIMULAÇÃO — AMBIENTE MODELO:/i).first()).toBeVisible();
+  });
+
+  test('Home e Painel exibem junção de classificações, 2 modos do vendedor e tabela de preços de anúncios', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(
+      page.getByRole('heading', { name: /Usuários Separados por Classificação & Principais Ações/i })
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: /Comprar & Dar Pequenos Lances/i }).first()).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /Anunciantes de Produtos & Serviços Parceiros/i })
+    ).toBeVisible();
+
+    await page.goto('/painel/fornecedor');
+    await expect(page.getByText(/Modo 1 • Apoio ao Pequeno Comércio & MEI/i).first()).toBeVisible();
+    await expect(page.getByText(/Modo 2 • Anunciante Pago/i).first()).toBeVisible();
+    await expect(page.getByText(/Tabela de Preços Vigente/i)).toBeVisible();
+    await expect(page.getByText(/Anúncio Serviço B2B — 30 Dias/i).first()).toBeVisible();
+
+    await page.goto('/painel/admin?env=modelo');
+    await expect(
+      page.getByRole('heading', {
+        name: /Tabela de Preços & Controle de Anúncios Pagos \(Produtos e Serviços\)/i,
+      })
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: /Anunciante Pago \(/i })).toBeVisible();
   });
 });

@@ -365,3 +365,57 @@ export interface GtinLocalCacheStatsSummary {
   ttlHours: number;
   backend: 'redis_e_memoria' | 'memoria_temporaria';
 }
+
+export type AdAnnouncementTarget = 'produto' | 'servico' | 'ambos';
+export type AdAnnouncementType = 'produto' | 'servico';
+export type AdAnnouncementStatus =
+  | 'aguardando_pagamento'
+  | 'pago_em_analise'
+  | 'ativo'
+  | 'pausado'
+  | 'expirado'
+  | 'rejeitado';
+
+export interface AdPricingPlan {
+  id: string;
+  slug: string;
+  nome: string;
+  tipoAlvo: AdAnnouncementTarget;
+  duracaoDias: number;
+  preco: number;
+  descricao: string;
+  destaque: boolean;
+  ordem: number;
+  ativo: boolean;
+  criadoEm?: string;
+  atualizadoEm?: string;
+}
+
+export interface PaidAnnouncement {
+  id: string;
+  codigoAnuncio: string;
+  userId?: string;
+  planId: string;
+  planNome?: string;
+  anuncianteNome?: string;
+  tipo: AdAnnouncementType;
+  titulo: string;
+  descricao: string;
+  categoria: string;
+  valorReferencia?: number | null;
+  valorPlanoPago: number;
+  duracaoDias: number;
+  cidade: string;
+  uf: string;
+  contatoComercial: string;
+  linkDestino?: string | null;
+  imagemUrl?: string | null;
+  status: AdAnnouncementStatus;
+  pixTxid?: string | null;
+  pixCopiaCola?: string | null;
+  pagoEm?: string | null;
+  expiraEm?: string | null;
+  isDemo?: boolean;
+  criadoEm: string;
+  atualizadoEm?: string;
+}

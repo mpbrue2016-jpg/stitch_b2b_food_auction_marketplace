@@ -11,6 +11,7 @@ import { AdminConnectionChecker } from '@/components/AdminConnectionChecker';
 import { AdminSettingsCard } from '@/components/AdminSettingsCard';
 import { AdminGtinIntegrationPanel } from '@/components/AdminGtinIntegrationPanel';
 import { AdminMasterDatabaseControl } from '@/components/AdminMasterDatabaseControl';
+import { PaidAdsMarketplaceSection } from '@/components/PaidAdsMarketplaceSection';
 import { NotificationsInboxCard } from '@/components/AccountGovernanceSection';
 import { generateFinancialSummary } from '@/lib/commission-engine';
 import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
@@ -432,6 +433,13 @@ export default function PainelAdminPage() {
             <span>Controle Banco &amp; Usuários</span>
           </a>
           <a
+            href="#controle-anuncios"
+            className="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-colors shadow-sm flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <span className="material-symbols-outlined text-[18px]">campaign</span>
+            <span>Tabela de Anúncios Pagos</span>
+          </a>
+          <a
             href="#gestao-banners"
             className="bg-surface-container-lowest hover:bg-surface-container text-primary border border-outline-variant/50 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors shadow-sm flex items-center gap-1.5 whitespace-nowrap"
           >
@@ -535,6 +543,9 @@ export default function PainelAdminPage() {
 
       {/* Embedded Home Rotating Banners Manager */}
       <AdminBannerManager demoMode={isDemoAdminPreview} />
+
+      {/* Controle de Tabela de Preços e Anúncios Pagos de Produtos e Serviços */}
+      <PaidAdsMarketplaceSection mode="admin" />
 
       {/* Diagnóstico de Conexão Supabase */}
       {!isDemoAdminPreview && <AdminConnectionChecker />}

@@ -99,7 +99,9 @@ export function AdminMasterDatabaseControl({
   const [adminKeyConfigured, setAdminKeyConfigured] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [userFilter, setUserFilter] = useState<'todos' | 'comprador' | 'fornecedor' | 'suspenso'>('todos');
+  const [userFilter, setUserFilter] = useState<
+    'todos' | 'comprador' | 'fornecedor' | 'anunciante' | 'empresa' | 'pessoa_fisica' | 'suspenso'
+  >('todos');
   const [envFilter, setEnvFilter] = useState<'todos' | 'real' | 'demo'>('todos');
 
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
@@ -425,8 +427,14 @@ export function AdminMasterDatabaseControl({
     return profiles.filter((p) => {
       if (envFilter === 'real' && p.isDemo) return false;
       if (envFilter === 'demo' && !p.isDemo) return false;
-      if (userFilter === 'comprador' && p.role !== 'comprador') return false;
-      if (userFilter === 'fornecedor' && p.role !== 'fornecedor') return false;
+      const perfil = (p.perfilComercial || p.role || '').toLowerCase();
+      if (userFilter === 'comprador' && p.role !== 'comprador' && perfil !== 'comprador') return false;
+      if (userFilter === 'fornecedor' && p.role !== 'fornecedor' && perfil !== 'fornecedor') return false;
+      if (userFilter === 'anunciante' && perfil !== 'anunciante') return false;
+      if (userFilter === 'empresa' && perfil !== 'empresa') return false;
+      if (userFilter === 'pessoa_fisica' && perfil !== 'pessoa_fisica' && p.tipoPessoa !== 'PF') {
+        return false;
+      }
       if (userFilter === 'suspenso' && p.statusAprovacao !== 'suspenso') return false;
       if (!q) return true;
       return (
@@ -438,6 +446,23 @@ export function AdminMasterDatabaseControl({
       );
     });
   }, [profiles, envFilter, userFilter, q]);
+
+  const classificationCounts = useMemo(() => {
+    const base = profiles.filter((p) => {
+      if (envFilter === 'real' && p.isDemo) return false;
+      if (envFilter === 'demo' && !p.isDemo) return false;
+      return true;
+    });
+    return {
+      todos: base.length,
+      comprador: base.filter((p) => (p.perfilComercial || p.role) === 'comprador').length,
+      fornecedor: base.filter((p) => (p.perfilComercial || p.role) === 'fornecedor').length,
+      anunciante: base.filter((p) => p.perfilComercial === 'anunciante').length,
+      empresa: base.filter((p) => p.perfilComercial === 'empresa').length,
+      pessoa_fisica: base.filter((p) => p.perfilComercial === 'pessoa_fisica' || p.tipoPessoa === 'PF').length,
+      suspenso: base.filter((p) => p.statusAprovacao === 'suspenso').length,
+    };
+  }, [profiles, envFilter]);
 
   const filteredAuctions = useMemo(() => {
     return auctions.filter((a) => {
@@ -621,14 +646,26 @@ export function AdminMasterDatabaseControl({
             <select
               value={userFilter}
               onChange={(e) =>
-                setUserFilter(e.target.value as 'todos' | 'comprador' | 'fornecedor' | 'suspenso')
+                setUserFilter(
+                  e.target.value as
+                    | 'todos'
+                    | 'comprador'
+                    | 'fornecedor'
+                    | 'anunciante'
+                    | 'empresa'
+                    | 'pessoa_fisica'
+                    | 'suspenso'
+                )
               }
               className="bg-white px-3 py-2 rounded-lg border border-outline-variant/40 text-xs font-bold"
             >
-              <option value="todos">Todos os Papéis</option>
-              <option value="comprador">Somente Compradores</option>
-              <option value="fornecedor">Somente Fornecedores</option>
-              <option value="suspenso">Somente Suspensos</option>
+              <option value="todos">Todas as Classificações ({classificationCounts.todos})</option>
+              <option value="comprador">Compradores / Pequeno Comércio ({classificationCounts.comprador})</option>
+              <option value="fornecedor">Fornecedores / Indústria ({classificationCounts.fornecedor})</option>
+              <option value="anunciante">Anunciantes Pagos ({classificationCounts.anunciante})</option>
+              <option value="empresa">Empresas Independentes ({classificationCounts.empresa})</option>
+              <option value="pessoa_fisica">Pessoas Físicas CPF ({classificationCounts.pessoa_fisica})</option>
+              <option value="suspenso">Somente Suspensos ({classificationCounts.suspenso})</option>
             </select>
           )}
           <select
@@ -642,6 +679,36 @@ export function AdminMasterDatabaseControl({
           </select>
         </div>
       </div>
+
+      {/* Junção Rápida por Classificação de Usuários com Contadores */}
+      {activeTab === 'usuarios' && (
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              { key: 'todos', label: 'Todos', count: classificationCounts.todos },
+              { key: 'comprador', label: 'Comprador / Mercearia / MEI', count: classificationCounts.comprador },
+              { key: 'fornecedor', label: 'Fornecedor / Indústria', count: classificationCounts.fornecedor },
+              { key: 'anunciante', label: 'Anunciante Pago', count: classificationCounts.anunciante },
+              { key: 'empresa', label: 'Empresa (CNPJ)', count: classificationCounts.empresa },
+              { key: 'pessoa_fisica', label: 'Pessoa Física (CPF)', count: classificationCounts.pessoa_fisica },
+              { key: 'suspenso', label: 'Suspensos', count: classificationCounts.suspenso },
+            ] as const
+          ).map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => setUserFilter(chip.key)}
+              className={`rounded-xl px-3 py-1.5 text-[11px] font-bold border transition-colors ${
+                userFilter === chip.key
+                  ? 'bg-primary text-white border-primary shadow-sm'
+                  : 'bg-white text-slate-700 border-slate-200 hover:border-primary/40'
+              }`}
+            >
+              {chip.label} ({chip.count})
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* ABA 1: USUÁRIOS */}
       {activeTab === 'usuarios' && (
@@ -699,6 +766,9 @@ export function AdminMasterDatabaseControl({
                             : u.role === 'admin'
                             ? 'Admin Master'
                             : 'Compra (Comprador)'}
+                        </span>
+                        <span className="block text-[10px] text-on-surface-variant font-semibold mt-1 uppercase">
+                          Classif.: {u.perfilComercial || u.role} ({u.tipoPessoa || (u.cpf && !u.cnpj ? 'PF' : 'PJ')})
                         </span>
                       </td>
                       <td className="p-3">

@@ -10,6 +10,8 @@ import { useAuth } from '@/components/AuthProvider';
 import { useEnvironment } from '@/components/EnvironmentProvider';
 import { DemoBadge, DidacticHint } from '@/components/DemoBadge';
 import { DEMO_CATEGORIES } from '@/lib/demo-data';
+import { PaidAdsMarketplaceSection } from '@/components/PaidAdsMarketplaceSection';
+import { UserClassificationsHub } from '@/components/UserClassificationsHub';
 import type { DockAppointment } from '@/lib/supabase/mappers';
 import { AuctionLot, EscrowOrder, ProductCategory } from '@/lib/types';
 
@@ -317,6 +319,76 @@ export default function PainelFornecedorPage() {
           text="Este painel demonstrativo mostra como fornecedores e lojistas acompanham lotes em pregão, validades e conferência nas docas FOB."
         />
       )}
+
+      {/* Dois Modos do Vendedor: Apoio ao Pequeno Comércio/MEI vs Anunciantes Pagos ao Marketplace */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/70 to-white p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 text-white px-2.5 py-0.5 text-[10px] font-bold uppercase">
+              Modo 1 • Apoio ao Pequeno Comércio &amp; MEI
+            </span>
+            <h2 className="text-lg font-extrabold text-slate-900 mt-2">
+              Mercearias, Pequenos Cerealistas &amp; Empresas MEI
+            </h2>
+            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+              Compre lotes fracionados, dê pequenos lances acessíveis ou liquide sobras de estoque
+              parado sem precisar de carreta fechada ou mensalidade fixa.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/leiloes?filtro=pequenos_mercados"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-bold"
+            >
+              <span className="material-symbols-outlined text-base">gavel</span>
+              Dar Pequenos Lances
+            </Link>
+            <Link
+              href="/catalogo?filtro=pequenos_mercados"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-emerald-300 hover:bg-emerald-50 text-emerald-900 px-3.5 py-2 text-xs font-bold"
+            >
+              <span className="material-symbols-outlined text-base">storefront</span>
+              Comprar Fardos &amp; Fracionados
+            </Link>
+            <Link
+              href="/produtos/novo?modelo=pequeno_mercado"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 px-3.5 py-2 text-xs font-bold"
+            >
+              Liquidar Estoque Parado
+            </Link>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-amber-300 bg-gradient-to-br from-amber-50/70 to-white p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500 text-white px-2.5 py-0.5 text-[10px] font-bold uppercase">
+              Modo 2 • Anunciante de Produtos &amp; Serviços
+            </span>
+            <h2 className="text-lg font-extrabold text-slate-900 mt-2">
+              Anúncios Pagos Direto ao Marketplace (Tabela Oficial)
+            </h2>
+            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+              Anuncie produtos avulsos ou serviços B2B (frete refrigerado, embalagens, consultoria,
+              equipamentos) escolhendo um plano da Tabela de Preços e pagando via PIX ao Marketplace.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <a
+              href="#anuncios-pagos"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3.5 py-2 text-xs font-bold"
+            >
+              <span className="material-symbols-outlined text-base">campaign</span>
+              Contratar Anúncio &amp; Ver Tabela
+            </a>
+            <Link
+              href="/#vitrine-anuncios"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-amber-300 hover:bg-amber-50 text-amber-900 px-3.5 py-2 text-xs font-bold"
+            >
+              Ver Vitrine Patrocinada
+            </Link>
+          </div>
+        </div>
+      </div>
 
       {kycNotice && (
         <div className="p-3 rounded-xl bg-secondary-container/30 border border-secondary text-secondary text-xs font-bold flex items-center justify-between gap-2">
@@ -895,6 +967,12 @@ export default function PainelFornecedorPage() {
               <CompanyProfileAndKycCard />
             </>
           )}
+
+          {/* Modo 2: Anunciante Pago de Produtos ou Serviços direto ao Marketplace */}
+          <PaidAdsMarketplaceSection mode="seller" />
+
+          {/* Junção de Usuários Separados por Classificação com Botões Principais */}
+          <UserClassificationsHub compact />
         </div>
         );
 }

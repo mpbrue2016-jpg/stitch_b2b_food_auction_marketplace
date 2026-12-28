@@ -8,6 +8,8 @@ import { ShelfLifeBadge } from '@/components/ShelfLifeBadge';
 import { BidModal } from '@/components/BidModal';
 import { AIAssistantWidget } from '@/components/AIAssistantWidget';
 import { HomeBannerCarousel } from '@/components/HomeBannerCarousel';
+import { UserClassificationsHub } from '@/components/UserClassificationsHub';
+import { PaidAdsMarketplaceSection } from '@/components/PaidAdsMarketplaceSection';
 import { DemoBadge, DidacticHint } from '@/components/DemoBadge';
 import { useEnvironment } from '@/components/EnvironmentProvider';
 import { useAuth } from '@/components/AuthProvider';
@@ -1197,6 +1199,10 @@ export default function HomePage() {
       </section>
 
       {/* SEÇÃO 5: Como Funciona (Stitch) */}
+      {/* Central de Usuários por Classificação + Vitrine Paga de Produtos e Serviços */}
+      <UserClassificationsHub />
+      <PaidAdsMarketplaceSection mode="showcase" />
+
       <section className="max-w-7xl mx-auto px-4 sm:px-6 w-full space-y-6 pt-2">
         <div className="text-center space-y-1 max-w-2xl mx-auto">
           <span className="text-[10px] uppercase tracking-widest font-extrabold text-primary">

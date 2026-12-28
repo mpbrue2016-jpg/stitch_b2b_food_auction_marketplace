@@ -16,6 +16,7 @@ import { AuctionLot, ProductCategory } from '@/lib/types';
 function LeiloesContent() {
   const searchParams = useSearchParams();
   const categoriaParam = searchParams.get('categoria') || '';
+  const filtroParam = searchParams.get('filtro') || '';
   const { profile } = useAuth();
   const { envMode, isDemoMode, setEnvMode, sandbox } = useEnvironment();
 
@@ -24,6 +25,7 @@ function LeiloesContent() {
   const [loading, setLoading] = useState(true);
   const [selectedLotForBid, setSelectedLotForBid] = useState<AuctionLot | null>(null);
   const [activeTab, setActiveTab] = useState<'ao_vivo' | 'todos' | 'finalizados'>('ao_vivo');
+  const [smallMarketOnly, setSmallMarketOnly] = useState(filtroParam === 'pequenos_mercados');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('todas');
 
   const loadAuctions = useCallback(async () => {
@@ -71,6 +73,10 @@ function LeiloesContent() {
   }, [loadAuctions, isDemoMode]);
 
   useEffect(() => {
+    setSmallMarketOnly(filtroParam === 'pequenos_mercados');
+  }, [filtroParam]);
+
+  useEffect(() => {
     if (!categoriaParam) {
       setSelectedCategoryId('todas');
       return;
@@ -96,6 +102,12 @@ function LeiloesContent() {
   });
 
   const displayedLots = statusFilteredLots.filter((lot) => {
+    if (
+      smallMarketOnly &&
+      !(lot.produto.paletes <= 2 || lot.produto.totalCaixas <= 80 || lot.lanceAtual <= 5000)
+    ) {
+      return false;
+    }
     if (selectedCategoryId === 'todas') return true;
     const catObj = categories.find(
       (c) => c.id === lot.produto.categoriaId || c.slug === lot.produto.categoriaId
@@ -151,6 +163,17 @@ function LeiloesContent() {
               }`}
             >
               Todos os Lotes ({effectiveLots.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSmallMarketOnly((prev) => !prev)}
+              className={`px-3 py-1.5 rounded-lg transition-all whitespace-nowrap ${
+                smallMarketOnly
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-emerald-800 hover:bg-emerald-50'
+              }`}
+            >
+              Pequenos Lances &amp; MEI
             </button>
             <button
               type="button"
