@@ -477,9 +477,10 @@ export default function PainelFornecedorPage() {
                         </strong>
                       </div>
                       <div>
-                        <span className="text-on-surface-variant block">Volume / Validade</span>
+                        <span className="text-on-surface-variant block">Volume / Logística</span>
                         <strong>
-                          {lot.produto.totalCaixas} cxs • {lot.produto.diasRestantesValidade}d
+                          {lot.produto.totalCaixas} cxs • {lot.tipoFrete} ({lot.raioKm} km) •{' '}
+                          {lot.produto.diasRestantesValidade}d
                         </strong>
                       </div>
                     </div>
@@ -609,7 +610,13 @@ export default function PainelFornecedorPage() {
                           </span>
                         </td>
                         <td className="p-3 font-medium text-on-surface">
-                          {lot.produto.totalCaixas} cxs ({lot.produto.paletes} paletes)
+                          <span>
+                            {lot.produto.totalCaixas} cxs ({lot.produto.paletes}{' '}
+                            {lot.produto.paletes === 1 ? 'volume/palete' : 'paletes'})
+                          </span>
+                          <span className="text-[10px] text-on-surface-variant block">
+                            {lot.tipoFrete} • Raio {lot.raioKm} km • {lot.produto.origem}
+                          </span>
                         </td>
                         <td className="p-3">
                           <span className="font-bold text-on-surface">{lot.produto.dataValidade}</span>

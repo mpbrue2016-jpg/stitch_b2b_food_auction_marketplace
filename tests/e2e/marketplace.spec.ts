@@ -257,4 +257,36 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
     await expect(page.getByText(/Cadastro Independente: Fornecedor/i)).toBeVisible();
     await expect(page.getByText(/Perfil Vendedor \/ Fornecedor/i)).toBeVisible();
   });
+
+  test('Painel do Vendedor e Cadastro de Produtos validam logística Pequeno Mercado vs Indústria', async ({
+    page,
+  }) => {
+    await page.goto('/painel/fornecedor');
+    await expect(page.getByRole('link', { name: /Liquidar Estoque Parado/i })).toBeVisible();
+    await page.getByRole('link', { name: /Liquidar Estoque Parado/i }).click();
+
+    await expect(page).toHaveURL(/\/produtos\/novo\?modelo=pequeno_mercado/);
+    await expect(
+      page.getByText(/Fluxo Logístico Modelo Pequeno \(Estoque Parado de Loja \/ Mercado\)/i)
+    ).toBeVisible();
+    await expect(page.getByText(/Simulação Logística Automática/i)).toBeVisible();
+
+    // Alterna para Modelo Indústria com campos vazios para validar exibição discriminada dos motivos de erro
+    await page.getByRole('button', { name: /Modelo: Indústria \/ Atacado \(Paletizado\)/i }).click();
+    await expect(
+      page.getByText(/Fluxo Logístico Modelo Indústria \/ Atacado \(Carga Paletizada em CD\)/i)
+    ).toBeVisible();
+    await page.getByRole('button', { name: /Simular Publicação no Ambiente Modelo/i }).click();
+    await expect(
+      page.getByText(/Foram encontradas .* pendência\(s\) na validação do lote/i)
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Informe o nome completo e volume do lote \(mínimo 3 caracteres\)/i)
+    ).toBeVisible();
+
+    // Seleciona Modelo Pequeno Mercado válido e conclui publicação simulada
+    await page.getByRole('button', { name: /Modelo: Pequeno Mercado \(Estoque Parado\)/i }).click();
+    await page.getByRole('button', { name: /Simular Publicação no Ambiente Modelo/i }).click();
+    await expect(page.getByText(/SIMULAÇÃO — AMBIENTE MODELO:/i).first()).toBeVisible();
+  });
 });

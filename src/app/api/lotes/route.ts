@@ -12,7 +12,12 @@ import {
 } from '@/lib/supabase/mappers';
 import { buildAuditHash } from '@/lib/security';
 import { isAuthorizedAdminProfile } from '@/lib/auth-admin';
-import { normalizeGtinString, sanitizeCest, sanitizeNcm } from '@/lib/gtin';
+import {
+  normalizeGtinString,
+  sanitizeCest,
+  sanitizeNcm,
+  validateBarcodeInput,
+} from '@/lib/gtin';
 import { DEMO_CATEGORIES, DEMO_SUPPLIER_ID, getDemoLots } from '@/lib/demo-data';
 import type { AuctionLot } from '@/lib/types';
 
@@ -402,6 +407,7 @@ export async function POST(req: NextRequest) {
       precoArremateImediato,
       tipoVenda,
       tipoFrete,
+      raioKm,
       laudoSanitarioAnvisa,
       imagemUrl,
       embalagem,
@@ -413,28 +419,69 @@ export async function POST(req: NextRequest) {
 
     const normalizedGtin = normalizeGtinString(gtinEan);
     const normalizedDun14 = normalizeGtinString(dun14);
+    const validationMotivos: Array<{ campo: string; motivo: string }> = [];
 
-    if (!titulo || !marca || !fabricante || !normalizedGtin || lanceInicial === undefined || lanceInicial === null) {
-      return NextResponse.json(
-        { error: 'Campos obrigatórios: título, marca, fabricante, GTIN/EAN e lance inicial.' },
-        { status: 400 }
-      );
+    if (!titulo || String(titulo).trim().length < 3) {
+      validationMotivos.push({
+        campo: 'Título Comercial do Lote',
+        motivo: 'Informe um título descritivo com pelo menos 3 caracteres.',
+      });
+    }
+    if (!marca || String(marca).trim().length < 2) {
+      validationMotivos.push({
+        campo: 'Marca / Linha',
+        motivo: 'Informe a marca comercial do lote (mínimo 2 caracteres).',
+      });
+    }
+    if (!fabricante || String(fabricante).trim().length < 2) {
+      validationMotivos.push({
+        campo: 'Vendedor / Indústria',
+        motivo: 'Informe a razão social do fabricante ou nome do mercado vendedor.',
+      });
+    }
+    if (!origem || String(origem).trim().length < 3) {
+      validationMotivos.push({
+        campo: 'Local de Retirada / Origem',
+        motivo: 'Informe o endereço/CD de retirada e UF (ex: Depósito Zona Leste - SP).',
+      });
+    }
+
+    const gtinCheck = validateBarcodeInput(normalizedGtin);
+    if (!gtinCheck.valid) {
+      validationMotivos.push({
+        campo: 'GTIN / EAN',
+        motivo:
+          gtinCheck.error ||
+          'Código de barras GS1 inválido (aceitos EAN-8, GTIN-12, EAN-13 ou GTIN-14 com dígito verificador válido).',
+      });
+    }
+
+    if (normalizedDun14) {
+      const dunCheck = validateBarcodeInput(normalizedDun14);
+      if (!dunCheck.valid || normalizedDun14.length !== 14) {
+        validationMotivos.push({
+          campo: 'DUN-14 (Caixa Coletiva)',
+          motivo:
+            dunCheck.error ||
+            'Quando informado, o DUN-14 deve possuir exatamente 14 dígitos e dígito verificador GS1 válido.',
+        });
+      }
     }
 
     const baseBid = Number(lanceInicial);
     if (!Number.isFinite(baseBid) || baseBid < 100) {
-      return NextResponse.json(
-        { error: 'O lance inicial deve ser um valor válido de no mínimo R$ 100,00.' },
-        { status: 400 }
-      );
+      validationMotivos.push({
+        campo: 'Lance Inicial (R$)',
+        motivo: 'O lance inicial deve ser um valor válido de no mínimo R$ 100,00.',
+      });
     }
 
     const rawIncrement = incrementoMinimo !== undefined ? Number(incrementoMinimo) : 100;
     if (!Number.isFinite(rawIncrement) || rawIncrement < 50) {
-      return NextResponse.json(
-        { error: 'O incremento mínimo deve ser de no mínimo R$ 50,00.' },
-        { status: 400 }
-      );
+      validationMotivos.push({
+        campo: 'Incremento Mínimo (R$)',
+        motivo: 'O incremento mínimo entre lances deve ser de no mínimo R$ 50,00.',
+      });
     }
 
     const unitsPerBox = Number(unidadesPorEmbalagem ?? 1);
@@ -448,10 +495,10 @@ export async function POST(req: NextRequest) {
       !Number.isFinite(paletesCount) ||
       paletesCount < 1
     ) {
-      return NextResponse.json(
-        { error: 'Quantidade por caixa, total de caixas e paletes devem ser maiores ou iguais a 1.' },
-        { status: 400 }
-      );
+      validationMotivos.push({
+        campo: 'Embalagem e Volume',
+        motivo: 'Unidades por caixa, total de caixas e paletes/volumes devem ser maiores ou iguais a 1.',
+      });
     }
 
     let parsedBuyNow: number | null = null;
@@ -462,18 +509,49 @@ export async function POST(req: NextRequest) {
       Number(precoArremateImediato) > 0
     ) {
       const buyNowVal = Number(precoArremateImediato);
-      if (!Number.isFinite(buyNowVal) || buyNowVal <= baseBid) {
-        return NextResponse.json(
-          { error: 'O preço de arremate imediato deve ser superior ao lance inicial.' },
-          { status: 400 }
-        );
+      if (!Number.isFinite(buyNowVal) || (Number.isFinite(baseBid) && buyNowVal <= baseBid)) {
+        validationMotivos.push({
+          campo: 'Arremate Imediato (R$)',
+          motivo: 'O preço de arremate imediato deve ser superior ao lance inicial.',
+        });
+      } else {
+        parsedBuyNow = buyNowVal;
       }
-      parsedBuyNow = buyNowVal;
+    }
+
+    const parsedRaioKm =
+      raioKm !== undefined && raioKm !== null && raioKm !== '' ? Number(raioKm) : 45;
+    if (!Number.isFinite(parsedRaioKm) || parsedRaioKm < 5 || parsedRaioKm > 5000) {
+      validationMotivos.push({
+        campo: 'Raio Logístico (km)',
+        motivo: 'O raio de cobertura logística deve estar entre 5 km e 5.000 km.',
+      });
+    }
+
+    if (!isDemoRecord && laudoSanitarioAnvisa === false) {
+      validationMotivos.push({
+        campo: 'Conformidade Sanitária (ANVISA/MAPA)',
+        motivo:
+          'É obrigatório atestar a integridade das embalagens e conformidade sanitária para publicar lotes reais.',
+      });
     }
 
     const validadeDate = dataValidade ? new Date(dataValidade) : new Date(Date.now() + 90 * 86400000);
     if (Number.isNaN(validadeDate.getTime())) {
-      return NextResponse.json({ error: 'Data limite de validade inválida.' }, { status: 400 });
+      validationMotivos.push({
+        campo: 'Data Limite de Validade',
+        motivo: 'A data de validade informada é inválida.',
+      });
+    }
+
+    if (validationMotivos.length > 0) {
+      return NextResponse.json(
+        {
+          error: validationMotivos[0].motivo,
+          motivos: validationMotivos,
+        },
+        { status: 400 }
+      );
     }
 
     const dbClient = isSupabaseAdminConfigured ? createAdminSupabaseClient() : ctx.supabase;
@@ -512,9 +590,11 @@ export async function POST(req: NextRequest) {
     const validadeIso = validadeDate.toISOString().split('T')[0];
     const diasRestantes = computeDaysUntilValidity(validadeIso);
     if (!isDemoRecord && dataValidade && diasRestantes < minValidityDays) {
+      const msg = `A validade mínima exigida pela política da plataforma é de ${minValidityDays} dias a partir de hoje (restam ${diasRestantes} dia(s)).`;
       return NextResponse.json(
         {
-          error: `A validade mínima exigida pela política da plataforma é de ${minValidityDays} dias a partir de hoje.`,
+          error: msg,
+          motivos: [{ campo: 'Shelf Life / Data de Validade', motivo: msg }],
         },
         { status: 400 }
       );
@@ -606,7 +686,7 @@ export async function POST(req: NextRequest) {
       ultimo_lance_empresa: 'Aguardando primeiro lance',
       termina_em: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
       status: 'ativo',
-      raio_km: 45,
+      raio_km: Math.round(parsedRaioKm),
       tipo_frete: tipoFrete || 'FOB',
       is_demo: isDemoRecord,
     };
@@ -906,6 +986,16 @@ export async function PATCH(req: NextRequest) {
 
       if (typeof body.tipoFrete === 'string' && (body.tipoFrete === 'FOB' || body.tipoFrete === 'CIF')) {
         updates.tipo_frete = body.tipoFrete;
+      }
+      if (body.raioKm !== undefined && body.raioKm !== null && body.raioKm !== '') {
+        const nextRaio = Number(body.raioKm);
+        if (!Number.isFinite(nextRaio) || nextRaio < 5 || nextRaio > 5000) {
+          return NextResponse.json(
+            { error: 'O raio logístico deve estar entre 5 km e 5.000 km.' },
+            { status: 400 }
+          );
+        }
+        updates.raio_km = Math.round(nextRaio);
       }
       if (
         typeof body.tipoVenda === 'string' &&

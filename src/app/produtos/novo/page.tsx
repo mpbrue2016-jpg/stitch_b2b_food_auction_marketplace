@@ -27,6 +27,7 @@ import {
   sanitizeNcm,
   validateBarcodeInput,
 } from '@/lib/gtin';
+import { estimateB2BFreight } from '@/lib/freight-calculator';
 import type {
   BarcodeLookupAttempt,
   GtinCatalogProduct,
@@ -35,6 +36,22 @@ import type {
 } from '@/lib/types';
 
 type LotPresetType = 'industria' | 'pequeno_mercado' | 'cerealista' | 'hortifruti' | 'higiene_limpeza';
+type LogisticsExpeditionMode = 'balcao_local' | 'doca_cd_wms' | 'entrega_propria';
+type CargoTemperatureMode = 'seco' | 'climatizado' | 'refrigerado';
+
+interface FormErrorDetail {
+  campo: string;
+  motivo: string;
+}
+
+const BR_UFS = [
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG',
+  'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
+];
+
+function futureDateIso(daysAhead: number): string {
+  return new Date(Date.now() + daysAhead * 86400000).toISOString().split('T')[0];
+}
 
 const LOT_IMAGE_PRESETS = [
   { label: 'Mercado & Estoque Parado', url: '/images/banners/banner-pequenos-mercados.jpg' },
@@ -107,6 +124,7 @@ function NovoProdutoContent() {
   const [success, setSuccess] = useState(false);
   const [simulatedModeCreated, setSimulatedModeCreated] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitErrors, setSubmitErrors] = useState<FormErrorDetail[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [aiDescError, setAiDescError] = useState<string | null>(null);
@@ -122,10 +140,16 @@ function NovoProdutoContent() {
   const [gtinEan, setGtinEan] = useState('');
   const [dun14, setDun14] = useState('');
   const [origem, setOrigem] = useState('CD Jundiaí - SP');
+  const [ufOrigem, setUfOrigem] = useState('SP');
+  const [raioKm, setRaioKm] = useState(modeloParam === 'pequeno_mercado' ? 25 : 150);
+  const [modalidadeLogistica, setModalidadeLogistica] = useState<LogisticsExpeditionMode>(
+    modeloParam === 'pequeno_mercado' ? 'balcao_local' : 'doca_cd_wms'
+  );
+  const [conservacaoCarga, setConservacaoCarga] = useState<CargoTemperatureMode>('seco');
   const [unidadesPorEmbalagem, setUnidadesPorEmbalagem] = useState(20);
   const [totalCaixas, setTotalCaixas] = useState(100);
   const [paletes, setPaletes] = useState(4);
-  const [dataValidade, setDataValidade] = useState('2026-12-31');
+  const [dataValidade, setDataValidade] = useState(() => futureDateIso(180));
   const [lanceInicial, setLanceInicial] = useState(25000);
   const [incrementoMinimo, setIncrementoMinimo] = useState(500);
   const [precoArremate, setPrecoArremate] = useState(32000);
@@ -176,6 +200,7 @@ function NovoProdutoContent() {
     (mode: LotPresetType) => {
       setPresetMode(mode);
       setSubmitError(null);
+      setSubmitErrors([]);
       setLookupError(null);
       setLookupNotice(null);
       setLookupProductMeta(null);
@@ -187,10 +212,14 @@ function NovoProdutoContent() {
         setGtinEan('7896089011357');
         setDun14('17896089011354');
         setOrigem('Depósito Local · Zona Leste - SP');
+        setUfOrigem('SP');
+        setRaioKm(25);
+        setModalidadeLogistica('balcao_local');
+        setConservacaoCarga('seco');
         setUnidadesPorEmbalagem(12);
         setTotalCaixas(25);
         setPaletes(1);
-        setDataValidade('2027-02-28');
+        setDataValidade(futureDateIso(60));
         setLanceInicial(1800);
         setIncrementoMinimo(100);
         setPrecoArremate(2400);
@@ -209,10 +238,14 @@ function NovoProdutoContent() {
         setGtinEan('7896292001014');
         setDun14('17896292001011');
         setOrigem('Armazém Cerealista Campinas - SP');
+        setUfOrigem('SP');
+        setRaioKm(300);
+        setModalidadeLogistica('doca_cd_wms');
+        setConservacaoCarga('seco');
         setUnidadesPorEmbalagem(30);
         setTotalCaixas(200);
         setPaletes(5);
-        setDataValidade('2027-05-25');
+        setDataValidade(futureDateIso(180));
         setLanceInicial(22000);
         setIncrementoMinimo(400);
         setPrecoArremate(29500);
@@ -231,10 +264,14 @@ function NovoProdutoContent() {
         setGtinEan('7898990021048');
         setDun14('17898990021045');
         setOrigem('CEAGESP Vila Leopoldina - SP (Box 14)');
+        setUfOrigem('SP');
+        setRaioKm(45);
+        setModalidadeLogistica('doca_cd_wms');
+        setConservacaoCarga('refrigerado');
         setUnidadesPorEmbalagem(20);
         setTotalCaixas(120);
         setPaletes(2);
-        setDataValidade('2026-12-03');
+        setDataValidade(futureDateIso(25));
         setLanceInicial(5800);
         setIncrementoMinimo(200);
         setPrecoArremate(7900);
@@ -253,10 +290,14 @@ function NovoProdutoContent() {
         setGtinEan('7891150054127');
         setDun14('17891150054124');
         setOrigem('CD Osasco - SP (Galpão Higiene)');
+        setUfOrigem('SP');
+        setRaioKm(300);
+        setModalidadeLogistica('doca_cd_wms');
+        setConservacaoCarga('seco');
         setUnidadesPorEmbalagem(12);
         setTotalCaixas(200);
         setPaletes(4);
-        setDataValidade('2028-05-10');
+        setDataValidade(futureDateIso(365));
         setLanceInicial(16400);
         setIncrementoMinimo(300);
         setPrecoArremate(21900);
@@ -275,10 +316,14 @@ function NovoProdutoContent() {
         setGtinEan('');
         setDun14('');
         setOrigem('CD Jundiaí - SP');
+        setUfOrigem('SP');
+        setRaioKm(150);
+        setModalidadeLogistica('doca_cd_wms');
+        setConservacaoCarga('seco');
         setUnidadesPorEmbalagem(20);
         setTotalCaixas(100);
         setPaletes(4);
-        setDataValidade('2026-12-31');
+        setDataValidade(futureDateIso(180));
         setLanceInicial(25000);
         setIncrementoMinimo(500);
         setPrecoArremate(32000);
@@ -310,13 +355,28 @@ function NovoProdutoContent() {
   }, [modeloParam, applyPreset]);
 
   useEffect(() => {
-    if (profile && !fabricante) {
-      setFabricante(profile.razaoSocial || profile.nomeFantasia || '');
+    if (profile) {
+      if (!fabricante) {
+        setFabricante(profile.razaoSocial || profile.nomeFantasia || '');
+      }
+      if (profile.endereco?.uf && BR_UFS.includes(profile.endereco.uf.toUpperCase())) {
+        setUfOrigem(profile.endereco.uf.toUpperCase());
+      }
     }
   }, [profile, fabricante]);
 
   const totalUnidades = Math.max(0, unidadesPorEmbalagem) * Math.max(0, totalCaixas);
   const precoUnitarioEstimado = totalUnidades > 0 ? (lanceInicial / totalUnidades).toFixed(2) : '0.00';
+  const diasValidadeCalc = dataValidade
+    ? Math.ceil((new Date(dataValidade).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+    : 0;
+  const freightPreview = estimateB2BFreight({
+    ufOrigem,
+    ufDestino: ufOrigem,
+    paletes,
+    caixas: totalCaixas,
+    refrigerado: conservacaoCarga === 'refrigerado',
+  });
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -537,19 +597,138 @@ function NovoProdutoContent() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
+    setSubmitErrors([]);
+
+    const issues: FormErrorDetail[] = [];
+
+    if (titulo.trim().length < 3) {
+      issues.push({
+        campo: 'Título Comercial do Lote',
+        motivo: 'Informe o nome completo e volume do lote (mínimo 3 caracteres).',
+      });
+    }
+    if (marca.trim().length < 2) {
+      issues.push({
+        campo: 'Marca / Linha',
+        motivo: 'Informe a marca do produto ou linha comercial (mínimo 2 caracteres).',
+      });
+    }
+    if (fabricante.trim().length < 2) {
+      issues.push({
+        campo: presetMode === 'pequeno_mercado' ? 'Mercado / Razão Social Vendedora' : 'Indústria / Fabricante',
+        motivo: 'Informe o nome da empresa/mercado responsável pela oferta.',
+      });
+    }
+    if (origem.trim().length < 3) {
+      issues.push({
+        campo: 'Local de Retirada / Origem',
+        motivo: 'Informe a loja, depósito local ou centro de distribuição (CD) de retirada.',
+      });
+    }
+
+    const gtinCheck = validateBarcodeInput(gtinEan);
+    if (!gtinCheck.valid) {
+      issues.push({
+        campo: 'GTIN / EAN',
+        motivo:
+          gtinCheck.error ||
+          'Código de barras GS1 inválido (aceitos EAN-8, GTIN-12, EAN-13 ou GTIN-14 com dígito verificador válido).',
+      });
+    }
+
+    const cleanDun14 = normalizeGtinString(dun14);
+    if (cleanDun14) {
+      const dunCheck = validateBarcodeInput(cleanDun14);
+      if (!dunCheck.valid || cleanDun14.length !== 14) {
+        issues.push({
+          campo: 'DUN-14 (Caixa Coletiva)',
+          motivo:
+            dunCheck.error ||
+            'Quando preenchido, o DUN-14 deve possuir 14 dígitos e dígito verificador GS1 válido.',
+        });
+      }
+    }
+
+    if (!Number.isFinite(unidadesPorEmbalagem) || unidadesPorEmbalagem < 1) {
+      issues.push({
+        campo: 'Unidades por Caixa',
+        motivo: 'Informe pelo menos 1 unidade por caixa/fardo.',
+      });
+    }
+    if (!Number.isFinite(totalCaixas) || totalCaixas < 1) {
+      issues.push({
+        campo: 'Total de Caixas / Fardos',
+        motivo: 'Informe pelo menos 1 caixa ou fardo disponível.',
+      });
+    }
+    if (!Number.isFinite(paletes) || paletes < 1) {
+      issues.push({
+        campo: 'Paletes / Volumes',
+        motivo: 'Informe pelo menos 1 palete PBR ou volume para expedição.',
+      });
+    }
+
+    if (!dataValidade || Number.isNaN(new Date(dataValidade).getTime())) {
+      issues.push({
+        campo: 'Data Limite de Validade',
+        motivo: 'Informe uma data de validade válida para cálculo FEFO.',
+      });
+    } else if (!isDemoMode && diasValidadeCalc < 15) {
+      issues.push({
+        campo: 'Shelf Life (Validade FEFO)',
+        motivo: `A validade mínima exigida para lotes reais é de 15 dias a partir de hoje (faltam ${Math.max(
+          0,
+          diasValidadeCalc
+        )} dia(s)).`,
+      });
+    }
+
+    if (!laudoAnvisa) {
+      issues.push({
+        campo: 'Declaração Sanitária (ANVISA / MAPA)',
+        motivo:
+          'Confirme que as embalagens estão íntegras e dentro da validade para liberar a publicação.',
+      });
+    }
+
+    if (!Number.isFinite(raioKm) || raioKm < 5 || raioKm > 5000) {
+      issues.push({
+        campo: 'Raio Logístico (km)',
+        motivo: 'Informe um raio de cobertura logística entre 5 km e 5.000 km.',
+      });
+    }
 
     if (lanceInicial < 100) {
-      setSubmitError('O lance inicial deve ser de no mínimo R$ 100,00.');
-      return;
+      issues.push({
+        campo: 'Lance Inicial (R$)',
+        motivo: 'O lance inicial deve ser de no mínimo R$ 100,00.',
+      });
     }
     if (incrementoMinimo < 50) {
-      setSubmitError('O incremento mínimo deve ser de no mínimo R$ 50,00.');
-      return;
+      issues.push({
+        campo: 'Incremento Mínimo (R$)',
+        motivo: 'O incremento mínimo deve ser de no mínimo R$ 50,00.',
+      });
     }
     if (precoArremate > 0 && precoArremate <= lanceInicial) {
-      setSubmitError('O preço de arremate imediato deve ser superior ao lance inicial (ou deixe 0 para desativar).');
+      issues.push({
+        campo: 'Arremate Imediato (R$)',
+        motivo:
+          'O preço de arremate imediato deve ser superior ao lance inicial (ou deixe 0 para desativar).',
+      });
+    }
+
+    if (issues.length > 0) {
+      setSubmitErrors(issues);
+      setSubmitError(
+        `Foram encontradas ${issues.length} pendência(s) na validação do lote. Confira os motivos abaixo:`
+      );
       return;
     }
+
+    const normalizedOrigin = origem.trim().toUpperCase().endsWith(`- ${ufOrigem}`)
+      ? origem.trim()
+      : `${origem.trim()} (${ufOrigem})`;
 
     if (isDemoMode) {
       setSubmitting(true);
@@ -560,6 +739,7 @@ function NovoProdutoContent() {
         precoArremateImediato: precoArremate > 0 ? precoArremate : undefined,
         tipoVenda,
         tipoFrete,
+        raioKm,
         produto: {
           id: '',
           sku: '',
@@ -567,7 +747,7 @@ function NovoProdutoContent() {
           descricao,
           marca,
           fabricante: fabricante || 'Empresa Demonstração (Modelo)',
-          origem,
+          origem: normalizedOrigin,
           categoriaId: categoriaId || 'alimentos-secos',
           gtinEan: gtinEan || '7890000000001',
           dun14: dun14 || '17890000000008',
@@ -578,7 +758,7 @@ function NovoProdutoContent() {
           totalUnidades: unidadesPorEmbalagem * totalCaixas,
           paletes,
           dataValidade,
-          diasRestantesValidade: 90,
+          diasRestantesValidade: Math.max(0, diasValidadeCalc),
           statusShelfLife: 'atencao',
           laudoSanitarioAnvisa: laudoAnvisa,
           statusFiscal: 'homologado',
@@ -601,7 +781,10 @@ function NovoProdutoContent() {
     }
 
     if (!user) {
-      setSubmitError('Faça login com uma conta fornecedora, anunciante ou administrativa para publicar lotes reais.');
+      const msg =
+        'Faça login com uma conta fornecedora, anunciante ou administrativa para publicar lotes reais.';
+      setSubmitError(msg);
+      setSubmitErrors([{ campo: 'Autenticação', motivo: msg }]);
       return;
     }
 
@@ -618,8 +801,8 @@ function NovoProdutoContent() {
           fabricante,
           categoriaId,
           gtinEan: normalizeGtinString(gtinEan),
-          dun14: normalizeGtinString(dun14),
-          origem,
+          dun14: cleanDun14,
+          origem: normalizedOrigin,
           unidadesPorEmbalagem,
           totalCaixas,
           paletes,
@@ -629,6 +812,7 @@ function NovoProdutoContent() {
           precoArremateImediato: precoArremate > 0 ? precoArremate : undefined,
           tipoVenda,
           tipoFrete,
+          raioKm,
           laudoSanitarioAnvisa: laudoAnvisa,
           imagemUrl,
           embalagem: embalagemDesc.trim() || undefined,
@@ -641,7 +825,11 @@ function NovoProdutoContent() {
       const data = await res.json();
 
       if (!res.ok) {
+        const apiMotivos = Array.isArray(data?.motivos)
+          ? (data.motivos as FormErrorDetail[])
+          : [{ campo: 'Publicação no Supabase', motivo: data?.error || 'Erro ao publicar lote.' }];
         setSubmitError(data?.error || 'Erro ao publicar lote no marketplace.');
+        setSubmitErrors(apiMotivos);
         setSubmitting(false);
         return;
       }
@@ -842,7 +1030,7 @@ function NovoProdutoContent() {
           </p>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="bg-surface-container-lowest p-6 sm:p-8 rounded-2xl border border-outline-variant/30 shadow-sm space-y-6 text-xs">
+        <form onSubmit={handleSubmit} noValidate className="bg-surface-container-lowest p-6 sm:p-8 rounded-2xl border border-outline-variant/30 shadow-sm space-y-6 text-xs">
           {/* Seção 1: Dados do Produto & Consulta Inteligente GTIN */}
           <div className="space-y-4">
             <h3 className="text-sm font-extrabold text-primary uppercase tracking-wider flex items-center gap-1.5 border-b border-surface-container pb-2">
@@ -1348,6 +1536,25 @@ function NovoProdutoContent() {
                   className="w-full bg-surface-container-low px-3 py-2 rounded-xl border border-outline-variant/30 text-xs"
                   required
                 />
+                {dataValidade && (
+                  <p
+                    className={`mt-1 text-[11px] font-bold ${
+                      diasValidadeCalc < 15
+                        ? 'text-error'
+                        : diasValidadeCalc < 60
+                        ? 'text-amber-700'
+                        : 'text-secondary'
+                    }`}
+                  >
+                    {diasValidadeCalc < 0
+                      ? `Produto vencido há ${Math.abs(diasValidadeCalc)} dia(s) — publicação bloqueada.`
+                      : diasValidadeCalc < 15
+                      ? `${diasValidadeCalc} dia(s) restantes — mínimo obrigatório no Ambiente Original é 15 dias.`
+                      : `${diasValidadeCalc} dias de validade restante (${
+                          diasValidadeCalc < 60 ? 'Giro Rápido FEFO' : 'Prazo Regular'
+                        }).`}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center gap-2 pt-4">
@@ -1365,11 +1572,141 @@ function NovoProdutoContent() {
             </div>
           </div>
 
-          {/* Seção 4: Regras Comerciais & Pregão */}
+          {/* Seção 3B: Logística Operacional (Pequenos Modelos vs Indústria) */}
+          <div className="space-y-4">
+            <h3 className="text-sm font-extrabold text-primary uppercase tracking-wider flex items-center gap-1.5 border-b border-surface-container pb-2">
+              <span className="material-symbols-outlined text-[18px]">local_shipping</span>
+              4. Logística Operacional (Pequeno Mercado vs Indústria)
+            </h3>
+
+            <div
+              className={`p-3.5 rounded-xl border text-[11px] flex items-start gap-2.5 ${
+                presetMode === 'pequeno_mercado'
+                  ? 'bg-secondary-container/20 border-secondary/40 text-on-surface'
+                  : 'bg-primary-fixed/25 border-primary/30 text-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[20px] text-primary shrink-0 mt-0.5">
+                {presetMode === 'pequeno_mercado' ? 'storefront' : 'warehouse'}
+              </span>
+              <div className="space-y-0.5">
+                <strong className="block">
+                  {presetMode === 'pequeno_mercado'
+                    ? 'Fluxo Logístico Modelo Pequeno (Estoque Parado de Loja / Mercado)'
+                    : 'Fluxo Logístico Modelo Indústria / Atacado (Carga Paletizada em CD)'}
+                </strong>
+                <span className="text-on-surface-variant block">
+                  {presetMode === 'pequeno_mercado'
+                    ? 'Permite retirada rápida no balcão/depósito por veículo utilitário, VUC ou carro, sem obrigatoriedade de doca com empilhadeira ou palete fechado. Recomendado raio local (15 a 45 km) e prazo de 24h a 48h.'
+                    : 'Operação estruturada para paletes PBR em doca industrial com agendamento WMS (janela horária, placa e motorista em /pedidos) ou envio por transportadora CIF fracionada/lotação.'}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block font-bold text-on-surface uppercase mb-1">UF de Origem:</label>
+                <select
+                  value={ufOrigem}
+                  onChange={(e) => setUfOrigem(e.target.value)}
+                  className="w-full bg-surface-container-low px-3 py-2 rounded-xl border border-outline-variant/30 text-xs font-bold"
+                >
+                  {BR_UFS.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-on-surface uppercase mb-1">
+                  Raio Logístico (km):
+                </label>
+                <select
+                  value={raioKm}
+                  onChange={(e) => setRaioKm(Number(e.target.value))}
+                  className="w-full bg-surface-container-low px-3 py-2 rounded-xl border border-outline-variant/30 text-xs font-bold"
+                >
+                  <option value={15}>15 km • Bairro / Local</option>
+                  <option value={25}>25 km • Zona Urbana (Pequeno Mercado)</option>
+                  <option value={45}>45 km • Região Metropolitana</option>
+                  <option value={150}>150 km • Regional / Interior</option>
+                  <option value={300}>300 km • Estadual Amplo</option>
+                  <option value={1000}>1.000 km • Interestadual / Nacional</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-on-surface uppercase mb-1">
+                  Estrutura de Expedição:
+                </label>
+                <select
+                  value={modalidadeLogistica}
+                  onChange={(e) =>
+                    setModalidadeLogistica(e.target.value as LogisticsExpeditionMode)
+                  }
+                  className="w-full bg-surface-container-low px-3 py-2 rounded-xl border border-outline-variant/30 text-xs"
+                >
+                  <option value="balcao_local">Balcão / Depósito Local (Utilitário/VUC)</option>
+                  <option value="doca_cd_wms">Doca CD com Empilhadeira (WMS)</option>
+                  <option value="entrega_propria">Frota Própria / Transportadora CIF</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-on-surface uppercase mb-1">
+                  Conservação da Carga:
+                </label>
+                <select
+                  value={conservacaoCarga}
+                  onChange={(e) => setConservacaoCarga(e.target.value as CargoTemperatureMode)}
+                  className="w-full bg-surface-container-low px-3 py-2 rounded-xl border border-outline-variant/30 text-xs"
+                >
+                  <option value="seco">Carga Seca (Ambiente)</option>
+                  <option value="climatizado">Climatizada (15°C a 22°C)</option>
+                  <option value="refrigerado">Refrigerada / Cadeia Fria</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Prévia Referencial de Frete B2B */}
+            <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/25 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-extrabold text-on-surface uppercase">
+                  Simulação Logística Automática ({ufOrigem} • {paletes} vol./paletes • Peso est.{' '}
+                  {freightPreview.pesoConsideradoKg.toLocaleString('pt-BR')} kg)
+                </span>
+                <Link href="/fretes" className="text-primary font-bold hover:underline">
+                  Abrir Simulador Completo →
+                </Link>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                {freightPreview.opcoes.map((opt) => (
+                  <div
+                    key={opt.modalidade}
+                    className="p-2.5 rounded-lg bg-white border border-outline-variant/25 space-y-0.5"
+                  >
+                    <strong className="text-on-surface block">{opt.titulo}</strong>
+                    <span className="text-primary font-extrabold block">
+                      {opt.valorEstimado === 0
+                        ? 'R$ 0,00 (Retira FOB)'
+                        : `Est. R$ ${opt.valorEstimado.toLocaleString('pt-BR', {
+                            minimumFractionDigits: 2,
+                          })}`}
+                    </span>
+                    <span className="text-on-surface-variant block">{opt.prazoDiasUteis}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Seção 5: Regras Comerciais & Pregão */}
           <div className="space-y-4">
             <h3 className="text-sm font-extrabold text-primary uppercase tracking-wider flex items-center gap-1.5 border-b border-surface-container pb-2">
               <span className="material-symbols-outlined text-[18px]">gavel</span>
-              4. Parametrização Comercial do Pregão
+              5. Parametrização Comercial do Pregão
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1447,9 +1784,24 @@ function NovoProdutoContent() {
             </div>
           </div>
 
-          {submitError && (
-            <div className="p-3 bg-error-container text-on-error-container rounded-xl text-xs font-bold">
-              {submitError}
+          {(submitError || submitErrors.length > 0) && (
+            <div
+              role="alert"
+              className="p-4 bg-error-container text-on-error-container rounded-xl text-xs space-y-2 border border-error/30"
+            >
+              <div className="font-extrabold flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[18px]">error</span>
+                <span>{submitError || 'Motivos da falha na validação do lote:'}</span>
+              </div>
+              {submitErrors.length > 0 && (
+                <ul className="list-disc pl-5 space-y-1 text-[11px] font-medium">
+                  {submitErrors.map((err, idx) => (
+                    <li key={`${err.campo}-${idx}`}>
+                      <strong>{err.campo}:</strong> {err.motivo}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 

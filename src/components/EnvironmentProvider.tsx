@@ -462,6 +462,21 @@ export const EnvironmentProvider: React.FC<{ children: React.ReactNode }> = ({ c
       const boxes = Math.max(1, Number(input.produto?.totalCaixas || 50));
       const unitsPerBox = Math.max(1, Number(input.produto?.unidadesPorEmbalagem || 12));
       const totalUnits = boxes * unitsPerBox;
+      const validadeIso =
+        input.produto?.dataValidade ||
+        new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0];
+      const diffDays = Math.max(
+        0,
+        Math.ceil((new Date(validadeIso).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+      );
+      const shelfStatus: AuctionLot['produto']['statusShelfLife'] =
+        diffDays < 30
+          ? 'critica'
+          : diffDays < 60
+          ? 'giro_rapido'
+          : diffDays <= 90
+          ? 'atencao'
+          : 'longa';
       const newLot: AuctionLot = {
         id: `demo-lote-sim-${Date.now()}`,
         codigoLote: `SIM-${String(Date.now()).slice(-4)}`,
@@ -476,7 +491,7 @@ export const EnvironmentProvider: React.FC<{ children: React.ReactNode }> = ({ c
         ultimoLanceEmpresa: 'Lote Simulado no Ambiente Modelo',
         terminaEm: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
         status: 'ativo',
-        raioKm: 25,
+        raioKm: Number(input.raioKm || 25),
         tipoFrete: input.tipoFrete || 'FOB',
         isDemo: true,
         produto: {
@@ -489,19 +504,17 @@ export const EnvironmentProvider: React.FC<{ children: React.ReactNode }> = ({ c
           origem: input.produto?.origem || 'CD São Paulo - SP (Modelo)',
           categoriaId: input.produto?.categoriaId || 'alimentos-secos',
           gtinEan: input.produto?.gtinEan || '7890000000001',
-          dun14: '17890000000008',
+          dun14: input.produto?.dun14 || '17890000000008',
           imagemUrl: input.produto?.imagemUrl || '/images/lotes/lote-418-cafe.webp',
-          embalagem: `Caixa c/ ${unitsPerBox} un`,
+          embalagem: input.produto?.embalagem || `Caixa c/ ${unitsPerBox} un`,
           unidadesPorEmbalagem: unitsPerBox,
           totalCaixas: boxes,
           totalUnidades: totalUnits,
           paletes: input.produto?.paletes || 2,
-          dataValidade:
-            input.produto?.dataValidade ||
-            new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0],
-          diasRestantesValidade: 90,
-          statusShelfLife: 'atencao',
-          laudoSanitarioAnvisa: true,
+          dataValidade: validadeIso,
+          diasRestantesValidade: diffDays,
+          statusShelfLife: shelfStatus,
+          laudoSanitarioAnvisa: Boolean(input.produto?.laudoSanitarioAnvisa ?? true),
           statusFiscal: 'homologado',
           precoReferenciaMercado: Number(((input.lanceInicial / totalUnits) * 1.65).toFixed(2)),
           isDemo: true,
