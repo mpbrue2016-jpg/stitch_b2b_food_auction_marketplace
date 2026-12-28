@@ -343,6 +343,8 @@ function NovoProdutoContent() {
     [categories, resolveCategoryBySlug]
   );
 
+  const appliedModeloRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (
       modeloParam === 'pequeno_mercado' ||
@@ -350,7 +352,12 @@ function NovoProdutoContent() {
       modeloParam === 'hortifruti' ||
       modeloParam === 'higiene_limpeza'
     ) {
-      applyPreset(modeloParam);
+      if (appliedModeloRef.current !== modeloParam) {
+        appliedModeloRef.current = modeloParam;
+        applyPreset(modeloParam);
+      }
+    } else {
+      appliedModeloRef.current = null;
     }
   }, [modeloParam, applyPreset]);
 

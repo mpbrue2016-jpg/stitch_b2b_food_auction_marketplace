@@ -316,5 +316,12 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
       })
     ).toBeVisible();
     await expect(page.getByRole('button', { name: /Anunciante Pago \(/i })).toBeVisible();
+
+    await page.goto('/login?tab=anunciante');
+    await expect(
+      page.getByRole('heading', { name: /Acesso do Anunciante • Produtos & Serviços/i })
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Anunciante', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Entrar como Anunciante Pago/i })).toBeVisible();
   });
 });

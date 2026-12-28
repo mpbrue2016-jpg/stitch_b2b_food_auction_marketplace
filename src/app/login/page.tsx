@@ -8,11 +8,13 @@ import { formatCnpj, formatCpf, isValidCnpjDigits, isValidCpfDigits, validateDoc
 import { useAuth } from '@/components/AuthProvider';
 import { useEnvironment } from '@/components/EnvironmentProvider';
 
+type LoginTab = 'comprador' | 'fornecedor' | 'anunciante' | 'admin';
+
 export default function LoginPage() {
   const router = useRouter();
   const { refreshProfile } = useAuth();
   const { setEnvMode } = useEnvironment();
-  const [role, setRole] = useState<'comprador' | 'fornecedor' | 'admin'>('comprador');
+  const [role, setRole] = useState<LoginTab>('comprador');
   const [docInput, setDocInput] = useState('');
   const [cpf, setCpf] = useState('');
   const [email, setEmail] = useState('');
@@ -25,8 +27,9 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const tab = new URLSearchParams(window.location.search).get('tab');
-      if (tab === 'admin' || tab === 'fornecedor' || tab === 'comprador') {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get('tab') || params.get('perfil') || params.get('role');
+      if (tab === 'admin' || tab === 'fornecedor' || tab === 'comprador' || tab === 'anunciante') {
         setRole(tab);
       }
     }
@@ -47,7 +50,10 @@ export default function LoginPage() {
     };
   }, []);
 
-  const redirectAfterLogin = (actualRole: 'comprador' | 'fornecedor' | 'admin') => {
+  const redirectAfterLogin = (
+    actualRole: 'comprador' | 'fornecedor' | 'admin',
+    perfilComercial?: string | null
+  ) => {
     setEnvMode('original');
     const redirectParam =
       typeof window !== 'undefined'
@@ -58,6 +64,8 @@ export default function LoginPage() {
       router.push(redirectParam);
     } else if (actualRole === 'admin') {
       router.push('/painel/admin?env=original');
+    } else if (perfilComercial === 'anunciante' || role === 'anunciante') {
+      router.push('/painel/fornecedor?env=original#anuncios-pagos');
     } else if (actualRole === 'fornecedor') {
       router.push('/painel/fornecedor?env=original');
     } else {
@@ -272,7 +280,7 @@ export default function LoginPage() {
       }
 
       await refreshProfile();
-      redirectAfterLogin(actualRole);
+      redirectAfterLogin(actualRole, dbProfile.perfilComercial);
     } catch {
       setAuthError('Falha de conexão ao autenticar no servidor.');
     } finally {
@@ -288,23 +296,29 @@ export default function LoginPage() {
             VO
           </div>
           <h1 className="text-2xl font-extrabold text-on-surface">
-            {role === 'admin' ? 'Acesso Admin Master' : 'Acesso Oficial • Ambiente Original'}
+            {role === 'admin'
+              ? 'Acesso Admin Master'
+              : role === 'anunciante'
+              ? 'Acesso do Anunciante • Produtos & Serviços'
+              : 'Acesso Oficial • Ambiente Original'}
           </h1>
           <p className="text-xs text-on-surface-variant">
             {role === 'admin'
               ? 'Acesso exclusivo restrito ao Administrador Master autorizado (e-mail e CPF fixos, sem CNPJ)'
+              : role === 'anunciante'
+              ? 'Entre com seu CPF ou CNPJ de Anunciante para gerenciar seus anúncios pagos e planos PIX no Marketplace'
               : 'Entre com seu CPF ou CNPJ cadastrado para acessar seu ambiente real'}
           </p>
         </div>
 
-        <div className="flex bg-surface-container-low p-1 rounded-xl">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-surface-container-low p-1 rounded-xl">
           <button
             type="button"
             onClick={() => {
               setRole('comprador');
               setAuthError(null);
             }}
-            className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            className={`py-2 px-1.5 rounded-lg text-xs font-bold transition-all ${
               role === 'comprador'
                 ? 'bg-surface-container-lowest text-primary shadow-sm'
                 : 'text-on-surface-variant hover:text-on-surface'
@@ -318,7 +332,7 @@ export default function LoginPage() {
               setRole('fornecedor');
               setAuthError(null);
             }}
-            className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            className={`py-2 px-1.5 rounded-lg text-xs font-bold transition-all ${
               role === 'fornecedor'
                 ? 'bg-surface-container-lowest text-secondary shadow-sm'
                 : 'text-on-surface-variant hover:text-on-surface'
@@ -329,10 +343,24 @@ export default function LoginPage() {
           <button
             type="button"
             onClick={() => {
+              setRole('anunciante');
+              setAuthError(null);
+            }}
+            className={`py-2 px-1.5 rounded-lg text-xs font-bold transition-all ${
+              role === 'anunciante'
+                ? 'bg-amber-500 text-white shadow-sm'
+                : 'text-amber-800 hover:bg-amber-50'
+            }`}
+          >
+            Anunciante
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setRole('admin');
               setAuthError(null);
             }}
-            className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            className={`py-2 px-1.5 rounded-lg text-xs font-bold transition-all ${
               role === 'admin'
                 ? 'bg-surface-container-lowest text-tertiary shadow-sm'
                 : 'text-on-surface-variant hover:text-on-surface'
@@ -504,7 +532,11 @@ export default function LoginPage() {
                   {role === 'admin' ? 'shield_person' : 'login'}
                 </span>
                 <span>
-                  {role === 'admin' ? 'Entrar como Admin Master' : 'Entrar no Ambiente Original'}
+                  {role === 'admin'
+                    ? 'Entrar como Admin Master'
+                    : role === 'anunciante'
+                    ? 'Entrar como Anunciante Pago'
+                    : 'Entrar no Ambiente Original'}
                 </span>
               </>
             )}
@@ -520,8 +552,13 @@ export default function LoginPage() {
             <>
               <div>
                 <span>Ainda não possui conta oficial? </span>
-                <Link href="/cadastro" className="text-primary font-bold hover:underline">
-                  Cadastrar agora gratuitamente
+                <Link
+                  href={`/cadastro?perfil=${role}`}
+                  className="text-primary font-bold hover:underline"
+                >
+                  {role === 'anunciante'
+                    ? 'Cadastrar como Anunciante agora'
+                    : 'Cadastrar agora gratuitamente'}
                 </Link>
               </div>
               <div>
