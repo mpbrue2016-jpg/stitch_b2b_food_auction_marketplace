@@ -18,39 +18,80 @@ import { validateStrongPassword } from '@/lib/password-policy';
 import { formatCnpj, formatCpf, formatPhoneBr } from '@/lib/format';
 import type { PerfilComercial, TipoPessoa } from '@/lib/types';
 
-function translateSignupError(raw?: string | null): { message: string; status: number } {
+interface ValidationReasonItem {
+  campo: string;
+  motivo: string;
+}
+
+function translateSignupError(raw?: string | null): {
+  message: string;
+  status: number;
+  motivos: ValidationReasonItem[];
+} {
   const lower = (raw || '').toLowerCase();
   if (lower.includes('already') || lower.includes('registered')) {
+    const message =
+      'Este e-mail já está cadastrado no Varejista Online. Utilize /login ou /recuperar-senha.';
     return {
-      message:
-        'Este e-mail já está cadastrado no Varejista Online. Utilize /login ou /recuperar-senha.',
+      message,
       status: 409,
+      motivos: [
+        { campo: 'E-mail de Acesso', motivo: 'Endereço de e-mail já registrado no Supabase Auth.' },
+        { campo: 'Próximo passo', motivo: 'Entre pela tela /login ou redefina a senha em /recuperar-senha.' },
+      ],
     };
   }
   if (lower.includes('database error saving new user')) {
+    const message =
+      'Falha na trigger do banco ao inicializar usuário. Execute supabase/RESET_CADASTRO_E_LOGIN.sql no SQL Editor do Supabase para restaurar a função handle_new_user.';
     return {
-      message:
-        'Falha na trigger do banco ao inicializar usuário. Execute supabase/RESET_CADASTRO_E_LOGIN.sql no SQL Editor do Supabase para restaurar a função handle_new_user.',
+      message,
       status: 500,
+      motivos: [
+        {
+          campo: 'Banco de Dados (Trigger on_auth_user_created)',
+          motivo:
+            'A função SQL handle_new_user() ou a auditoria WORM no Supabase falhou ao gravar o perfil em public.profiles.',
+        },
+        {
+          campo: 'Correção administrativa',
+          motivo:
+            'Execute supabase/APPLY_ALL_PENDING_MIGRATIONS.sql ou supabase/RESET_CADASTRO_E_LOGIN.sql no SQL Editor do Supabase.',
+        },
+      ],
     };
   }
   if (lower.includes('invalid') && lower.includes('email')) {
-    return { message: 'Formato de e-mail rejeitado pelo provedor de autenticação.', status: 400 };
+    const message = 'Formato de e-mail rejeitado pelo provedor de autenticação.';
+    return {
+      message,
+      status: 400,
+      motivos: [{ campo: 'E-mail de Acesso', motivo: message }],
+    };
   }
   if (lower.includes('password') && (lower.includes('weak') || lower.includes('short') || lower.includes('characters'))) {
+    const message =
+      'A senha não atende aos requisitos mínimos de segurança (mínimo 8 caracteres, maiúscula, minúscula, número e símbolo).';
     return {
-      message:
-        'A senha não atende aos requisitos mínimos de segurança (mínimo 8 caracteres, maiúscula, minúscula, número e símbolo).',
+      message,
       status: 400,
+      motivos: [{ campo: 'Senha', motivo: message }],
     };
   }
   if (lower.includes('duplicate key') || lower.includes('23505')) {
+    const message = 'Já existe uma conta cadastrada com este CPF ou CNPJ no banco.';
     return {
-      message: 'Já existe uma conta cadastrada com este CPF ou CNPJ no banco.',
+      message,
       status: 409,
+      motivos: [{ campo: 'CPF / CNPJ', motivo: message }],
     };
   }
-  return { message: raw || 'Não foi possível concluir seu cadastro oficial.', status: 400 };
+  const message = raw || 'Não foi possível concluir seu cadastro oficial.';
+  return {
+    message,
+    status: 400,
+    motivos: [{ campo: 'Autenticação Supabase', motivo: message }],
+  };
 }
 
 export async function POST(req: NextRequest) {
@@ -122,36 +163,49 @@ export async function POST(req: NextRequest) {
     const cleanUf = typeof uf === 'string' ? uf.trim().toUpperCase().slice(0, 2) : 'SP';
     const cleanTelefone = typeof telefone === 'string' ? formatPhoneBr(telefone) : '';
 
+    const validationReasons: ValidationReasonItem[] = [];
+
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      return NextResponse.json({ error: 'Informe um e-mail corporativo ou pessoal válido.' }, { status: 400 });
+      validationReasons.push({
+        campo: 'E-mail de Acesso',
+        motivo: 'Endereço de e-mail ausente ou em formato inválido.',
+      });
     }
+
     const passwordCheck = validateStrongPassword(cleanPassword, {
       email: cleanEmail,
       cpf: cpf ? String(cpf) : undefined,
       cnpj: cnpj ? String(cnpj) : undefined,
     });
     if (!passwordCheck.valid) {
-      return NextResponse.json(
-        { error: passwordCheck.error || 'Senha fora dos padrões de segurança.' },
-        { status: 400 }
-      );
+      for (const m of passwordCheck.motivos) {
+        validationReasons.push({ campo: 'Senha de Acesso', motivo: m });
+      }
     }
+
     if (cleanRazao.length < 3) {
-      return NextResponse.json(
-        {
-          error:
-            safeTipoPessoa === 'PF'
-              ? 'Informe seu nome completo (mínimo 3 caracteres).'
-              : 'Informe a Razão Social da empresa (mínimo 3 caracteres).',
-        },
-        { status: 400 }
-      );
+      validationReasons.push({
+        campo: safeTipoPessoa === 'PF' ? 'Nome Completo' : 'Razão Social',
+        motivo:
+          safeTipoPessoa === 'PF'
+            ? 'Informe seu nome completo (mínimo 3 caracteres).'
+            : 'Informe a Razão Social completa da empresa (mínimo 3 caracteres).',
+      });
     }
+
     if (!cleanCidade || cleanUf.length !== 2) {
-      return NextResponse.json(
-        { error: 'Informe Cidade e UF (2 letras) para logística e emissão fiscal.' },
-        { status: 400 }
-      );
+      validationReasons.push({
+        campo: 'Cidade / UF',
+        motivo: 'Informe Cidade e UF com 2 letras para logística FOB e emissão fiscal.',
+      });
+    }
+
+    if (!aceitouTermos) {
+      validationReasons.push({
+        campo: 'Termos de Uso e Privacidade (LGPD)',
+        motivo:
+          'É obrigatório ler, validar e aceitar os Termos de Uso e a Política de Privacidade (LGPD) antes de concluir o cadastro.',
+      });
     }
 
     let formattedCpf: string | null = null;
@@ -159,29 +213,61 @@ export async function POST(req: NextRequest) {
 
     if (cpf && isSoleAdminCpf(String(cpf)) && !isSoleAdminEmail(cleanEmail)) {
       return NextResponse.json(
-        { error: 'Este CPF é reservado exclusivamente ao Administrador Master autorizado.' },
+        {
+          error: 'Este CPF é reservado exclusivamente ao Administrador Master autorizado.',
+          motivos: [
+            {
+              campo: 'CPF',
+              motivo: 'Este CPF pertence exclusivamente ao Administrador Master autorizado.',
+            },
+          ],
+        },
         { status: 403 }
       );
     }
 
     if (safeTipoPessoa === 'PF') {
       if (!cpf || !isValidCpfDigits(String(cpf))) {
-        return NextResponse.json(
-          { error: 'CPF inválido. Verifique os 11 dígitos informados.' },
-          { status: 400 }
-        );
+        validationReasons.push({
+          campo: 'CPF do Titular',
+          motivo: 'CPF ausente, incompleto ou com dígitos verificadores inválidos.',
+        });
+      } else {
+        formattedCpf = formatCpf(String(cpf));
       }
-      formattedCpf = formatCpf(String(cpf));
     } else {
       if (!cnpj || !isValidCnpjDigits(String(cnpj))) {
-        return NextResponse.json(
-          { error: 'CNPJ inválido. Verifique os 14 dígitos da empresa.' },
-          { status: 400 }
-        );
+        validationReasons.push({
+          campo: 'CNPJ da Empresa',
+          motivo: 'CNPJ ausente, incompleto ou com dígitos verificadores inválidos (módulo 11).',
+        });
+      } else {
+        formattedCnpj = formatCnpj(String(cnpj));
       }
-      formattedCnpj = formatCnpj(String(cnpj));
+      if (cpf && String(cpf).trim()) {
+        if (!isValidCpfDigits(String(cpf))) {
+          validationReasons.push({
+            campo: 'CPF do Responsável Legal',
+            motivo: 'CPF informado para o responsável legal possui dígitos verificadores inválidos.',
+          });
+        } else {
+          formattedCpf = formatCpf(String(cpf));
+        }
+      }
+    }
 
-      // Validação obrigatória na Receita Federal: bloqueia CNPJ BAIXADO, SUSPENSO, INAPTO, NULO ou inexistente
+    if (validationReasons.length > 0) {
+      return NextResponse.json(
+        {
+          error: validationReasons[0].motivo,
+          motivos: validationReasons,
+        },
+        { status: 400 }
+      );
+    }
+
+    if (safeTipoPessoa === 'PJ' && formattedCnpj) {
+      // Validação obrigatória na Receita Federal: bloqueia CNPJ BAIXADO, SUSPENSO, INAPTA, NULO ou inexistente
       const receitaOutcome = await consultCnpjReceitaFederal(formattedCnpj);
       if (!receitaOutcome.ok) {
         return NextResponse.json(
@@ -189,19 +275,13 @@ export async function POST(req: NextRequest) {
             error: receitaOutcome.error,
             reason: receitaOutcome.reason,
             situacaoCadastral: receitaOutcome.data?.situacaoCadastral,
+            motivos: receitaOutcome.motivos.map((m) => ({
+              campo: 'Receita Federal (CNPJ)',
+              motivo: m,
+            })),
           },
           { status: receitaOutcome.httpStatus }
         );
-      }
-
-      if (cpf && String(cpf).trim()) {
-        if (!isValidCpfDigits(String(cpf))) {
-          return NextResponse.json(
-            { error: 'CPF do responsável legal inválido.' },
-            { status: 400 }
-          );
-        }
-        formattedCpf = formatCpf(String(cpf));
       }
     }
 
@@ -402,7 +482,10 @@ export async function POST(req: NextRequest) {
 
     if (signUpErr || !signUpData.user) {
       const translated = translateSignupError(signUpErr?.message);
-      return NextResponse.json({ error: translated.message }, { status: translated.status });
+      return NextResponse.json(
+        { error: translated.message, motivos: translated.motivos },
+        { status: translated.status }
+      );
     }
 
     if (Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {

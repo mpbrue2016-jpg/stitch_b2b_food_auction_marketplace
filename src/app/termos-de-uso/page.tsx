@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { LegalAcceptanceReturn } from '@/components/LegalAcceptanceReturn';
 
 export const metadata = {
   title: 'Termos de Uso & Regras do Pregão B2B | Varejista Online',
@@ -83,6 +84,8 @@ export default function TermosDeUsoPage() {
             Ir para Cadastro Oficial
           </Link>
         </div>
+
+        <LegalAcceptanceReturn documentType="termos" documentTitle="Termos de Uso" />
       </div>
     </div>
   );

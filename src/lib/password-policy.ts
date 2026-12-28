@@ -25,6 +25,7 @@ export interface PasswordValidationResult {
   score: 0 | 1 | 2 | 3 | 4;
   label: PasswordStrengthLabel;
   error: string | null;
+  motivos: string[];
   checks: PasswordChecks;
 }
 
@@ -157,25 +158,45 @@ export function validateStrongPassword(
     noPersonalData,
   };
 
-  let error: string | null = null;
-  if (!minLength) {
-    error = `A senha deve conter no mínimo ${MIN_PASSWORD_LENGTH} caracteres.`;
-  } else if (!maxLength) {
-    error = `A senha não pode ultrapassar ${MAX_PASSWORD_LENGTH} caracteres.`;
-  } else if (!noSpaces) {
-    error = 'A senha não pode conter espaços em branco.';
-  } else if (!hasUpper || !hasLower) {
-    error = 'A senha deve combinar letras maiúsculas e minúsculas.';
-  } else if (!hasDigit) {
-    error = 'A senha deve conter pelo menos 1 número.';
-  } else if (!hasSpecial) {
-    error = 'A senha deve conter pelo menos 1 caractere especial (ex: ! @ # $ % & *).';
-  } else if (!notCommonOrSequential) {
-    error =
-      'Senha muito previsível ou sequencial (ex: 12345678, qwerty, senha123). Escolha uma combinação mais forte.';
-  } else if (!noPersonalData) {
-    error = 'A senha não deve conter seu e-mail, CPF ou CNPJ.';
+  const motivos: string[] = [];
+  if (!safePassword) {
+    motivos.push('Nenhuma senha foi informada.');
+  } else {
+    if (!minLength) {
+      const missingChars = MIN_PASSWORD_LENGTH - safePassword.length;
+      motivos.push(
+        `Comprimento insuficiente (${safePassword.length}/${MIN_PASSWORD_LENGTH} caracteres — faltam ${missingChars}).`
+      );
+    }
+    if (!maxLength) {
+      motivos.push(`A senha excede o limite máximo de ${MAX_PASSWORD_LENGTH} caracteres.`);
+    }
+    if (!noSpaces) {
+      motivos.push('A senha contém espaços em branco (não permitido).');
+    }
+    if (!hasUpper) {
+      motivos.push('Falta pelo menos 1 letra maiúscula (A-Z).');
+    }
+    if (!hasLower) {
+      motivos.push('Falta pelo menos 1 letra minúscula (a-z).');
+    }
+    if (!hasDigit) {
+      motivos.push('Falta pelo menos 1 número (0-9).');
+    }
+    if (!hasSpecial) {
+      motivos.push('Falta pelo menos 1 caractere especial (ex: ! @ # $ % & * _ -).');
+    }
+    if (!notCommonOrSequential) {
+      motivos.push(
+        'Combinação muito comum, repetitiva ou sequencial detectada (ex: 12345678, qwerty, senha123, aaaa).'
+      );
+    }
+    if (!noPersonalData) {
+      motivos.push('A senha contém parte do seu e-mail, CPF ou CNPJ.');
+    }
   }
+
+  const error: string | null = motivos.length > 0 ? motivos[0] : null;
 
   let points = 0;
   if (minLength) points++;
@@ -200,10 +221,11 @@ export function validateStrongPassword(
   };
 
   return {
-    valid: error === null,
+    valid: motivos.length === 0,
     score,
     label: labelMap[score],
     error,
+    motivos,
     checks,
   };
 }

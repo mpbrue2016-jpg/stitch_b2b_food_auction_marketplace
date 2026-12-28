@@ -179,7 +179,9 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
     });
     expect(weakRes.status()).toBe(400);
     const weakJson = await weakRes.json();
-    expect(weakJson.error).toMatch(/mínimo 8 caracteres/i);
+    expect(weakJson.error).toMatch(/Comprimento insuficiente|caracteres/i);
+    expect(Array.isArray(weakJson.motivos)).toBe(true);
+    expect(weakJson.motivos.length).toBeGreaterThanOrEqual(4);
 
     await page.route('**/api/cnpj**', async (route) => {
       await route.fulfill({
@@ -189,6 +191,10 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
           error:
             'CNPJ bloqueado para cadastro: situação "BAIXADA" na Receita Federal. Apenas empresas com situação cadastral ATIVA podem operar no Varejista Online.',
           reason: 'inactive_status',
+          motivos: [
+            'Situação cadastral na Receita Federal: BAIXADA.',
+            'Motivo oficial registrado na Receita Federal: EXTINCAO POR ENCERRAMENTO.',
+          ],
           verified: false,
           eligible: false,
           situacaoCadastral: 'BAIXADA',
@@ -204,7 +210,47 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
     await cnpjInput.fill('11222333000181');
     await page.getByRole('button', { name: /Validar CNPJ/i }).click();
 
-    await expect(page.getByText(/BAIXADA/i).first()).toBeVisible();
+    await expect(page.getByText(/Validação Receita Federal Reprovada/i)).toBeVisible();
+    await expect(page.getByText(/EXTINCAO POR ENCERRAMENTO/i)).toBeVisible();
     await expect(page.getByText(/CNPJ Regularizado/i)).toHaveCount(0);
+
+    // Preenche dados PF e valida Termos de Uso + Política de Privacidade retornando ao cadastro com dados preservados
+    await page.getByRole('button', { name: /Pessoa Física \(CPF\)/i }).first().click();
+    await page.getByPlaceholder('000.000.000-00').fill('52998224725');
+    await page.getByPlaceholder('Seu nome completo').fill('João Carlos da Silva B2B');
+    await page.getByPlaceholder('contato@suaempresa.com.br').fill('joao.b2b@mercado.com.br');
+    await page.getByPlaceholder('(11) 99999-0000').fill('11988887777');
+
+    await page.getByRole('link', { name: 'Termos de Uso', exact: true }).click();
+    await expect(page).toHaveURL(/\/termos-de-uso/);
+    await expect(page.getByText(/João Carlos da Silva B2B/i)).toBeVisible();
+    await page.getByRole('button', { name: /Validar Termos de Uso e Voltar ao Meu Cadastro/i }).click();
+
+    await expect(page).toHaveURL(/\/cadastro\?docValidado=termos/);
+    await expect(page.getByPlaceholder('Seu nome completo')).toHaveValue('João Carlos da Silva B2B');
+    await expect(page.getByPlaceholder('contato@suaempresa.com.br')).toHaveValue('joao.b2b@mercado.com.br');
+    await expect(page.getByText(/Termos de Uso: Validado/i)).toBeVisible();
+
+    await page.getByRole('link', { name: 'Política de Privacidade (LGPD)', exact: true }).click();
+    await expect(page).toHaveURL(/\/politica-de-privacidade/);
+    await page
+      .getByRole('button', { name: /Validar Política de Privacidade \(LGPD\) e Voltar ao Meu Cadastro/i })
+      .click();
+
+    await expect(page).toHaveURL(/\/cadastro\?docValidado=privacidade/);
+    await expect(page.getByPlaceholder('000.000.000-00')).toHaveValue('529.982.247-25');
+    await expect(page.getByText(/Política de Privacidade \(LGPD\): Validada/i)).toBeVisible();
+
+    // Tenta enviar com senha fraca e valida exibição detalhada dos motivos
+    await page.getByPlaceholder('Ex: Varejista#2026').fill('123');
+    await page.getByPlaceholder('Repita a senha forte').fill('456');
+    await page.getByRole('button', { name: /Criar Minha Conta Oficial no Ambiente Original/i }).click();
+
+    await expect(
+      page.getByText(/Foram encontradas .* pendência\(s\) na validação/i)
+    ).toBeVisible();
+    await expect(page.getByText(/Comprimento insuficiente/i)).toBeVisible();
+    await expect(page.getByText(/Falta pelo menos 1 letra maiúscula/i)).toBeVisible();
+    await expect(page.getByText(/A confirmação de senha está vazia ou não coincide/i)).toBeVisible();
   });
 });

@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
       {
         error: outcome.error,
         reason: outcome.reason,
+        motivos: outcome.motivos,
         verified: false,
         eligible: false,
         ...(outcome.data ? outcome.data : {}),

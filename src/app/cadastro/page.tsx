@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { resolveClientSupabase } from '@/lib/supabase';
@@ -16,7 +16,18 @@ import { useAuth } from '@/components/AuthProvider';
 import { useEnvironment } from '@/components/EnvironmentProvider';
 import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter';
 import { validateStrongPassword } from '@/lib/password-policy';
+import {
+  clearCadastroDraft,
+  hasSubstantialDraftData,
+  readCadastroDraft,
+  writeCadastroDraft,
+} from '@/lib/cadastro-draft';
 import type { PerfilComercial, TipoPessoa } from '@/lib/types';
+
+interface ValidationErrorDetail {
+  campo: string;
+  motivo: string;
+}
 
 type ProfileCardOption = {
   id: PerfilComercial;
@@ -89,11 +100,17 @@ export default function CadastroPage() {
   const [validatingCnpj, setValidatingCnpj] = useState(false);
   const [cnpjVerified, setCnpjVerified] = useState(false);
   const [cnpjError, setCnpjError] = useState<string | null>(null);
+  const [cnpjMotivos, setCnpjMotivos] = useState<string[]>([]);
   const [situacaoReceita, setSituacaoReceita] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [aceitouTermos, setAceitouTermos] = useState(false);
+  const [termosValidado, setTermosValidado] = useState(false);
+  const [privacidadeValidada, setPrivacidadeValidada] = useState(false);
+  const [draftHydrated, setDraftHydrated] = useState(false);
+  const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitErrors, setSubmitErrors] = useState<ValidationErrorDetail[]>([]);
   const [approvedModal, setApprovedModal] = useState(false);
   const [needsEmailConfirm, setNeedsEmailConfirm] = useState(false);
   const [redirectRoute, setRedirectRoute] = useState('/painel/comprador?env=original&welcome=1');
@@ -101,6 +118,163 @@ export default function CadastroPage() {
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
   const [kycUploadWarning, setKycUploadWarning] = useState<string | null>(null);
   const docInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const syncFromStorage = () => {
+      const saved = readCadastroDraft();
+      if (!saved) {
+        setDraftHydrated(true);
+        return;
+      }
+      setPerfilComercial(saved.perfilComercial);
+      setTipoPessoa(saved.tipoPessoa);
+      setRolePreferida(saved.rolePreferida);
+      setCpf(saved.cpf);
+      setCnpj(saved.cnpj);
+      setRazaoSocial(saved.razaoSocial);
+      setNomeFantasia(saved.nomeFantasia);
+      setCnae(saved.cnae);
+      setEmail(saved.email);
+      setTelefone(saved.telefone);
+      setCidade(saved.cidade || 'São Paulo');
+      setUf(saved.uf || 'SP');
+      setCnpjVerified(saved.cnpjVerified);
+      setSituacaoReceita(saved.situacaoReceita);
+      setAceitouTermos(saved.aceitouTermos);
+      setTermosValidado(saved.termosValidado);
+      setPrivacidadeValidada(saved.privacidadeValidada);
+
+      if (typeof window !== 'undefined') {
+        const docValidado = new URLSearchParams(window.location.search).get('docValidado');
+        if (docValidado === 'termos') {
+          setRestoredNotice(
+            'Termos de Uso validados! Seus dados preenchidos foram preservados no formulário abaixo.'
+          );
+        } else if (docValidado === 'privacidade') {
+          setRestoredNotice(
+            'Política de Privacidade (LGPD) validada! Seus dados preenchidos foram preservados no formulário abaixo.'
+          );
+        } else if (hasSubstantialDraftData(saved)) {
+          setRestoredNotice(
+            'Dados preenchidos anteriormente restaurados automaticamente para você continuar seu cadastro.'
+          );
+        }
+      }
+      setDraftHydrated(true);
+    };
+
+    syncFromStorage();
+
+    const syncLegalFlags = () => {
+      const latest = readCadastroDraft();
+      if (!latest) return;
+      setTermosValidado(latest.termosValidado);
+      setPrivacidadeValidada(latest.privacidadeValidada);
+      if (latest.termosValidado && latest.privacidadeValidada) {
+        setAceitouTermos(true);
+      }
+    };
+
+    window.addEventListener('storage', syncLegalFlags);
+    window.addEventListener('focus', syncLegalFlags);
+    return () => {
+      window.removeEventListener('storage', syncLegalFlags);
+      window.removeEventListener('focus', syncLegalFlags);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!draftHydrated || approvedModal) return;
+    writeCadastroDraft({
+      perfilComercial,
+      tipoPessoa,
+      rolePreferida,
+      cpf,
+      cnpj,
+      razaoSocial,
+      nomeFantasia,
+      cnae,
+      email,
+      telefone,
+      cidade,
+      uf,
+      cnpjVerified,
+      situacaoReceita,
+      aceitouTermos,
+      termosValidado,
+      privacidadeValidada,
+    });
+  }, [
+    draftHydrated,
+    approvedModal,
+    perfilComercial,
+    tipoPessoa,
+    rolePreferida,
+    cpf,
+    cnpj,
+    razaoSocial,
+    nomeFantasia,
+    cnae,
+    email,
+    telefone,
+    cidade,
+    uf,
+    cnpjVerified,
+    situacaoReceita,
+    aceitouTermos,
+    termosValidado,
+    privacidadeValidada,
+  ]);
+
+  const handleResetDraft = () => {
+    clearCadastroDraft();
+    setPerfilComercial('comprador');
+    setTipoPessoa('PJ');
+    setRolePreferida('comprador');
+    setCpf('');
+    setCnpj('');
+    setRazaoSocial('');
+    setNomeFantasia('');
+    setCnae('');
+    setEmail('');
+    setPassword('');
+    setConfirmPassword('');
+    setTelefone('');
+    setCidade('São Paulo');
+    setUf('SP');
+    setCnpjVerified(false);
+    setSituacaoReceita(null);
+    setCnpjError(null);
+    setCnpjMotivos([]);
+    setAceitouTermos(false);
+    setTermosValidado(false);
+    setPrivacidadeValidada(false);
+    setRestoredNotice(null);
+    setSubmitError(null);
+    setSubmitErrors([]);
+  };
+
+  const persistCurrentDraftNow = () => {
+    writeCadastroDraft({
+      perfilComercial,
+      tipoPessoa,
+      rolePreferida,
+      cpf,
+      cnpj,
+      razaoSocial,
+      nomeFantasia,
+      cnae,
+      email,
+      telefone,
+      cidade,
+      uf,
+      cnpjVerified,
+      situacaoReceita,
+      aceitouTermos,
+      termosValidado,
+      privacidadeValidada,
+    });
+  };
 
   const handleSelectProfileOption = (opt: ProfileCardOption) => {
     setPerfilComercial(opt.id);
@@ -111,18 +285,27 @@ export default function CadastroPage() {
       setRolePreferida('comprador');
     }
     setSubmitError(null);
+    setSubmitErrors([]);
   };
 
-  const verifyCnpjAtReceita = async (cnpjValue: string): Promise<boolean> => {
+  const verifyCnpjAtReceita = async (
+    cnpjValue: string
+  ): Promise<{ ok: boolean; error?: string; motivos?: string[] }> => {
     setCnpjError(null);
+    setCnpjMotivos([]);
     setCnpjVerified(false);
     setSituacaoReceita(null);
 
+    const digits = cnpjValue.replace(/\D/g, '');
     if (!isValidCnpjDigits(cnpjValue)) {
-      setCnpjError(
-        'CNPJ inválido. Verifique os 14 dígitos informados (dígitos verificadores não conferem).'
-      );
-      return false;
+      const msg =
+        digits.length !== 14
+          ? `CNPJ incompleto (${digits.length}/14 dígitos informados).`
+          : 'CNPJ inválido: os dígitos verificadores (DV) não conferem com a regra oficial da Receita Federal.';
+      const motivos = [msg];
+      setCnpjError(msg);
+      setCnpjMotivos(motivos);
+      return { ok: false, error: msg, motivos };
     }
 
     setValidatingCnpj(true);
@@ -139,13 +322,16 @@ export default function CadastroPage() {
         if (situacao) setSituacaoReceita(situacao);
         setCnpjVerified(false);
         const empresaLabel = data?.razaoSocial ? `${data.razaoSocial}: ` : '';
-        setCnpjError(
-          `${empresaLabel}${
-            data?.error ||
-            'CNPJ irregular ou não ativo na Receita Federal. Apenas empresas com situação ATIVA podem se cadastrar.'
-          }`
-        );
-        return false;
+        const errMsg = `${empresaLabel}${
+          data?.error ||
+          'CNPJ irregular ou não ativo na Receita Federal. Apenas empresas com situação ATIVA podem se cadastrar.'
+        }`;
+        const motivos = Array.isArray(data?.motivos)
+          ? (data.motivos as string[])
+          : [errMsg];
+        setCnpjError(errMsg);
+        setCnpjMotivos(motivos);
+        return { ok: false, error: errMsg, motivos };
       }
 
       setRazaoSocial(data.razaoSocial || '');
@@ -155,10 +341,13 @@ export default function CadastroPage() {
       if (data.uf) setUf(data.uf);
       setSituacaoReceita('ATIVA');
       setCnpjVerified(true);
-      return true;
+      setCnpjMotivos([]);
+      return { ok: true };
     } catch {
-      setCnpjError('Falha de comunicação ao consultar Receita Federal. Tente novamente.');
-      return false;
+      const msg = 'Falha de comunicação ao consultar Receita Federal. Tente novamente.';
+      setCnpjError(msg);
+      setCnpjMotivos([msg]);
+      return { ok: false, error: msg, motivos: [msg] };
     } finally {
       setValidatingCnpj(false);
     }
@@ -172,59 +361,129 @@ export default function CadastroPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
+    setSubmitErrors([]);
+
+    const issues: ValidationErrorDetail[] = [];
 
     if (tipoPessoa === 'PF') {
+      const cpfDigits = cpf.replace(/\D/g, '');
       if (!isValidCpfDigits(cpf)) {
-        setSubmitError(
-          'CPF inválido. Verifique os 11 dígitos informados (dígitos verificadores não conferem).'
-        );
-        return;
+        issues.push({
+          campo: 'CPF do Titular',
+          motivo:
+            cpfDigits.length !== 11
+              ? `CPF incompleto (${cpfDigits.length}/11 dígitos informados).`
+              : 'CPF inválido: dígitos verificadores incorretos ou sequência repetida.',
+        });
+      }
+      if (razaoSocial.trim().length < 3) {
+        issues.push({
+          campo: 'Nome Completo',
+          motivo: 'Informe seu nome completo (mínimo 3 caracteres).',
+        });
       }
     } else {
+      const cnpjDigits = cnpj.replace(/\D/g, '');
       if (!isValidCnpjDigits(cnpj)) {
-        setSubmitError(
-          'CNPJ inválido. Verifique os 14 dígitos da empresa (dígitos verificadores não conferem).'
-        );
-        return;
+        issues.push({
+          campo: 'CNPJ da Empresa',
+          motivo:
+            cnpjDigits.length !== 14
+              ? `CNPJ incompleto (${cnpjDigits.length}/14 dígitos informados).`
+              : 'CNPJ inválido: dígitos verificadores (DV) incorretos.',
+        });
       }
       if (cpf.trim() && !isValidCpfDigits(cpf)) {
-        setSubmitError('CPF do responsável legal inválido. Confira os 11 dígitos.');
-        return;
+        issues.push({
+          campo: 'CPF do Responsável Legal',
+          motivo: 'Os 11 dígitos do CPF do responsável legal não conferem.',
+        });
+      }
+      if (razaoSocial.trim().length < 3) {
+        issues.push({
+          campo: 'Razão Social',
+          motivo: 'Informe ou consulte a Razão Social da empresa (mínimo 3 caracteres).',
+        });
+      }
+      if (nomeFantasia.trim().length < 2) {
+        issues.push({
+          campo: 'Nome Fantasia',
+          motivo: 'Informe o Nome Fantasia da loja, mercado ou indústria.',
+        });
       }
     }
 
-    const passwordCheck = validateStrongPassword(password, { email, cpf, cnpj });
-    if (!passwordCheck.valid) {
-      setSubmitError(passwordCheck.error || 'A senha não atende aos requisitos mínimos de segurança.');
-      return;
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      issues.push({
+        campo: 'E-mail de Acesso',
+        motivo: 'Informe um endereço de e-mail válido (ex: contato@suaempresa.com.br).',
+      });
     }
 
-    if (password !== confirmPassword) {
-      setSubmitError('A confirmação de senha não confere com a senha digitada.');
-      return;
+    if (telefone.replace(/\D/g, '').length < 10) {
+      issues.push({
+        campo: 'Telefone / WhatsApp',
+        motivo: 'Informe DDD + número completo (mínimo 10 dígitos).',
+      });
+    }
+
+    if (!cidade.trim() || uf.trim().length !== 2) {
+      issues.push({
+        campo: 'Cidade / UF',
+        motivo: 'Informe a Cidade e a sigla UF com 2 letras (ex: São Paulo / SP).',
+      });
+    }
+
+    const passwordCheck = validateStrongPassword(password, { email: cleanEmail, cpf, cnpj });
+    if (!passwordCheck.valid) {
+      for (const m of passwordCheck.motivos) {
+        issues.push({ campo: 'Senha de Acesso', motivo: m });
+      }
+    }
+
+    if (!confirmPassword || password !== confirmPassword) {
+      issues.push({
+        campo: 'Confirmar Senha',
+        motivo: 'A confirmação de senha está vazia ou não coincide com a senha digitada.',
+      });
     }
 
     if (!aceitouTermos) {
-      setSubmitError('É obrigatório ler e aceitar os Termos de Uso e a Política de Privacidade.');
-      return;
+      issues.push({
+        campo: 'Termos de Uso e Política de Privacidade (LGPD)',
+        motivo:
+          'Clique nos links para verificar os documentos e marque o aceite obrigatório para concluir o cadastro.',
+      });
     }
 
-    if (tipoPessoa === 'PJ' && (!cnpjVerified || situacaoReceita !== 'ATIVA')) {
-      const rfOk = await verifyCnpjAtReceita(cnpj);
-      if (!rfOk) {
-        setSubmitError(
-          'Cadastro bloqueado: apenas CNPJs com situação cadastral ATIVA na Receita Federal podem criar conta empresarial.'
-        );
-        return;
+    if (tipoPessoa === 'PJ' && isValidCnpjDigits(cnpj) && (!cnpjVerified || situacaoReceita !== 'ATIVA')) {
+      const rfOutcome = await verifyCnpjAtReceita(cnpj);
+      if (!rfOutcome.ok) {
+        const motivos = rfOutcome.motivos && rfOutcome.motivos.length > 0
+          ? rfOutcome.motivos
+          : [rfOutcome.error || 'CNPJ irregular na Receita Federal.'];
+        for (const m of motivos) {
+          issues.push({ campo: 'Receita Federal (CNPJ)', motivo: m });
+        }
       }
+    }
+
+    if (issues.length > 0) {
+      setSubmitErrors(issues);
+      setSubmitError(
+        `Foram encontradas ${issues.length} pendência(s) na validação do seu cadastro. Confira os motivos abaixo:`
+      );
+      return;
     }
 
     const { configured: runtimeConfigured, client: runtimeSupabase } =
       await resolveClientSupabase();
     if (!runtimeConfigured) {
-      setSubmitError(
-        'Serviço de autenticação não configurado no servidor. Verifique as variáveis de ambiente do Supabase no painel de hospedagem.'
-      );
+      const msg =
+        'Serviço de autenticação não configurado no servidor. Verifique as variáveis de ambiente do Supabase no painel de hospedagem.';
+      setSubmitError(msg);
+      setSubmitErrors([{ campo: 'Configuração do Servidor', motivo: msg }]);
       return;
     }
 
@@ -238,7 +497,7 @@ export default function CadastroPage() {
           tipoPessoa,
           perfilComercial,
           rolePreferida,
-          email,
+          email: cleanEmail,
           password,
           razaoSocial,
           nomeFantasia: nomeFantasia || razaoSocial,
@@ -253,7 +512,16 @@ export default function CadastroPage() {
 
       const data = await res.json().catch(() => null);
       if (!res.ok) {
+        const apiMotivos = Array.isArray(data?.motivos)
+          ? (data.motivos as ValidationErrorDetail[])
+          : [
+              {
+                campo: 'Validação de Cadastro',
+                motivo: data?.error || 'Não foi possível concluir seu cadastro oficial.',
+              },
+            ];
         setSubmitError(data?.error || 'Não foi possível concluir seu cadastro oficial.');
+        setSubmitErrors(apiMotivos);
         setSubmitting(false);
         return;
       }
@@ -305,10 +573,13 @@ export default function CadastroPage() {
         setNeedsEmailConfirm(true);
       }
 
+      clearCadastroDraft();
       setRedirectRoute(data?.redirectTo || '/painel/comprador?env=original&welcome=1');
       setApprovedModal(true);
     } catch {
-      setSubmitError('Falha inesperada ao finalizar cadastro oficial.');
+      const msg = 'Falha inesperada ao finalizar cadastro oficial.';
+      setSubmitError(msg);
+      setSubmitErrors([{ campo: 'Conexão / Servidor', motivo: msg }]);
     } finally {
       setSubmitting(false);
     }
@@ -378,7 +649,23 @@ export default function CadastroPage() {
 
       {/* Formulário Oficial */}
       <div className="bg-surface-container-lowest p-6 sm:p-8 rounded-2xl border border-outline-variant/30 shadow-sm space-y-6">
-        <form onSubmit={handleSubmit} className="space-y-5 text-xs">
+        {restoredNotice && (
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <span className="material-symbols-outlined text-[18px] text-emerald-700">restore</span>
+              <span>{restoredNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleResetDraft}
+              className="text-[11px] font-bold text-emerald-800 hover:underline shrink-0 text-left sm:text-right"
+            >
+              Limpar rascunho
+            </button>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} noValidate className="space-y-5 text-xs">
           {/* Tipo de Pessoa + Atuação Comercial quando aplicável */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-2 border-b border-surface-container">
             <div>
@@ -558,8 +845,19 @@ export default function CadastroPage() {
               </div>
 
               {cnpjError && (
-                <div className="p-3 bg-error-container text-on-error-container rounded-xl text-xs font-bold">
-                  {cnpjError}
+                <div className="p-3.5 bg-error-container text-on-error-container rounded-xl text-xs space-y-1.5 border border-error/30">
+                  <div className="font-extrabold flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[18px]">gpp_bad</span>
+                    <span>Validação Receita Federal Reprovada</span>
+                  </div>
+                  <p className="font-semibold">{cnpjError}</p>
+                  {cnpjMotivos.length > 0 && (
+                    <ul className="list-disc pl-5 space-y-0.5 text-[11px] font-medium">
+                      {cnpjMotivos.map((motivo, idx) => (
+                        <li key={idx}>{motivo}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
 
@@ -765,7 +1063,7 @@ export default function CadastroPage() {
             </div>
           )}
 
-          <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30">
+          <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30 space-y-2.5">
             <label className="flex items-start gap-2.5 cursor-pointer text-xs text-on-surface">
               <input
                 type="checkbox"
@@ -776,21 +1074,80 @@ export default function CadastroPage() {
               />
               <span>
                 Li e aceito os{' '}
-                <Link href="/termos-de-uso" target="_blank" className="font-bold text-primary hover:underline">
+                <Link
+                  href="/termos-de-uso?retorno=/cadastro"
+                  onClick={persistCurrentDraftNow}
+                  className="font-bold text-primary hover:underline"
+                >
                   Termos de Uso
                 </Link>{' '}
                 e a{' '}
-                <Link href="/politica-de-privacidade" target="_blank" className="font-bold text-primary hover:underline">
+                <Link
+                  href="/politica-de-privacidade?retorno=/cadastro"
+                  onClick={persistCurrentDraftNow}
+                  className="font-bold text-primary hover:underline"
+                >
                   Política de Privacidade (LGPD)
                 </Link>{' '}
-                do Varejista Online.
+                do Varejista Online (seus dados digitados permanecem salvos ao consultar e retornar).
               </span>
             </label>
+
+            <div className="flex flex-wrap items-center gap-2 pl-6 text-[11px]">
+              <Link
+                href="/termos-de-uso?retorno=/cadastro"
+                onClick={persistCurrentDraftNow}
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold ${
+                  termosValidado
+                    ? 'bg-emerald-100 text-emerald-900'
+                    : 'bg-surface-container text-on-surface-variant hover:text-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[13px]">
+                  {termosValidado ? 'check_circle' : 'open_in_new'}
+                </span>
+                <span>
+                  Termos de Uso: {termosValidado ? 'Validado' : 'Verificar e validar'}
+                </span>
+              </Link>
+              <Link
+                href="/politica-de-privacidade?retorno=/cadastro"
+                onClick={persistCurrentDraftNow}
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold ${
+                  privacidadeValidada
+                    ? 'bg-emerald-100 text-emerald-900'
+                    : 'bg-surface-container text-on-surface-variant hover:text-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[13px]">
+                  {privacidadeValidada ? 'check_circle' : 'open_in_new'}
+                </span>
+                <span>
+                  Política de Privacidade (LGPD):{' '}
+                  {privacidadeValidada ? 'Validada' : 'Verificar e validar'}
+                </span>
+              </Link>
+            </div>
           </div>
 
-          {submitError && (
-            <div className="p-3 bg-error-container text-on-error-container rounded-xl text-xs font-bold">
-              {submitError}
+          {(submitError || submitErrors.length > 0) && (
+            <div
+              role="alert"
+              className="p-4 bg-error-container text-on-error-container rounded-xl text-xs space-y-2 border border-error/30"
+            >
+              <div className="font-extrabold flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[18px]">error</span>
+                <span>{submitError || 'Motivos da falha na validação:'}</span>
+              </div>
+              {submitErrors.length > 0 && (
+                <ul className="list-disc pl-5 space-y-1 text-[11px] font-medium">
+                  {submitErrors.map((item, idx) => (
+                    <li key={`${item.campo}-${idx}`}>
+                      <strong>{item.campo}:</strong> {item.motivo}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 

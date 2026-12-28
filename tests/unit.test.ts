@@ -340,7 +340,12 @@ test('password-policy: rejeita senhas fracas, sequências e dados pessoais; exig
     cnpj: '11.222.333/0001-81',
   });
   assert.equal(ok.valid, true);
+  assert.equal(ok.motivos.length, 0);
   assert.ok(ok.score >= 3);
+
+  const weakMulti = validateStrongPassword('abc');
+  assert.equal(weakMulti.valid, false);
+  assert.ok(weakMulti.motivos.length >= 4);
 });
 
 test('cnpj-receita: aprova apenas CNPJ ATIVO e bloqueia BAIXADA, SUSPENSA, INAPTA, NULA ou desconhecida', () => {

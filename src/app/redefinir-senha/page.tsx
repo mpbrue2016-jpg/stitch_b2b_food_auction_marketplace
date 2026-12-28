@@ -54,7 +54,7 @@ export default function RedefinirSenhaPage() {
 
     const passwordCheck = validateStrongPassword(password);
     if (!passwordCheck.valid) {
-      setErrorMsg(passwordCheck.error || 'A nova senha não atende aos requisitos mínimos de segurança.');
+      setErrorMsg(`Motivos da reprovação da senha: ${passwordCheck.motivos.join(' ')}`);
       return;
     }
 

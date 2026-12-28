@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { LegalAcceptanceReturn } from '@/components/LegalAcceptanceReturn';
 
 export const metadata = {
   title: 'Política de Privacidade & Cookies | Varejista Online',
@@ -72,6 +73,11 @@ export default function PoliticaDePrivacidadePage() {
             Falar com Suporte
           </Link>
         </div>
+
+        <LegalAcceptanceReturn
+          documentType="privacidade"
+          documentTitle="Política de Privacidade (LGPD)"
+        />
       </div>
     </div>
   );

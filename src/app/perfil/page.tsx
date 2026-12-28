@@ -30,7 +30,7 @@ export default function PerfilPage() {
       cnpj: profile?.cnpj,
     });
     if (!passwordCheck.valid) {
-      setPassError(passwordCheck.error || 'A nova senha não atende aos requisitos mínimos de segurança.');
+      setPassError(`Motivos da reprovação da senha: ${passwordCheck.motivos.join(' ')}`);
       return;
     }
     if (newPassword !== confirmPassword) {

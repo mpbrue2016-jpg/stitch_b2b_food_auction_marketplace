@@ -40,6 +40,7 @@ export type ReceitaCnpjLookupOutcome =
       reason: 'invalid_digits' | 'not_found' | 'inactive_status' | 'unavailable';
       httpStatus: 400 | 404 | 422 | 503;
       error: string;
+      motivos: string[];
       data?: ReceitaCnpjData;
     };
 
@@ -96,11 +97,20 @@ export function evaluateReceitaCnpjRecord(record: Omit<ReceitaCnpjData, 'verifie
   if (!isAtiva) {
     const motivo = record.motivoSituacao ? ` Motivo RFB: ${record.motivoSituacao}.` : '';
     const dataInfo = record.dataSituacao ? ` (em ${record.dataSituacao})` : '';
+    const motivos = [
+      `Situação cadastral na Receita Federal: ${situacao}${dataInfo}.`,
+      record.motivoSituacao
+        ? `Motivo oficial registrado na Receita Federal: ${record.motivoSituacao}.`
+        : 'Motivo oficial: empresa sem situação ATIVA na base da Receita Federal.',
+      ...(record.razaoSocial ? [`Razão social retornada: ${record.razaoSocial}.`] : []),
+      'Regra de compliance B2B: apenas CNPJs com situação cadastral ATIVA podem se cadastrar e transacionar.',
+    ];
     return {
       ok: false,
       reason: 'inactive_status',
       httpStatus: 422,
       error: `CNPJ bloqueado para cadastro: situação "${situacao}" na Receita Federal${dataInfo}.${motivo} Apenas empresas com situação cadastral ATIVA podem operar no Varejista Online.`,
+      motivos,
       data: normalizedData,
     };
   }
@@ -171,6 +181,9 @@ export async function consultCnpjReceitaFederal(rawCnpj: string): Promise<Receit
       reason: 'invalid_digits',
       httpStatus: 400,
       error: 'CNPJ incompleto. Informe os 14 dígitos para consulta na Receita Federal.',
+      motivos: [
+        `Foram informados apenas ${digits.length} de 14 dígitos numéricos obrigatórios.`,
+      ],
     };
   }
 
@@ -180,6 +193,9 @@ export async function consultCnpjReceitaFederal(rawCnpj: string): Promise<Receit
       reason: 'invalid_digits',
       httpStatus: 400,
       error: 'Dígito verificador de CNPJ inválido. Verifique os números digitados.',
+      motivos: [
+        'Os dois últimos dígitos verificadores (DV) não conferem com o algoritmo oficial da Receita Federal (módulo 11) ou são sequências repetidas.',
+      ],
     };
   }
 
@@ -278,6 +294,10 @@ export async function consultCnpjReceitaFederal(rawCnpj: string): Promise<Receit
             reason: 'not_found',
             httpStatus: 404,
             error: data.message || 'CNPJ não localizado na base oficial da Receita Federal.',
+            motivos: [
+              data.message || 'CNPJ não encontrado nos registros públicos da Receita Federal.',
+              'Verifique se o número foi digitado corretamente ou se o CNPJ acabou de ser constituído.',
+            ],
           };
         }
       } else {
@@ -312,6 +332,10 @@ export async function consultCnpjReceitaFederal(rawCnpj: string): Promise<Receit
       reason: 'not_found',
       httpStatus: 404,
       error: 'CNPJ não encontrado na base oficial da Receita Federal.',
+      motivos: [
+        'Nenhuma inscrição empresarial foi encontrada com estes 14 dígitos na Receita Federal.',
+        'Confira a numeração no Cartão CNPJ antes de prosseguir.',
+      ],
     };
   }
 
@@ -321,5 +345,9 @@ export async function consultCnpjReceitaFederal(rawCnpj: string): Promise<Receit
     httpStatus: 503,
     error:
       'Consulta cadastral na Receita Federal temporariamente indisponível. Aguarde alguns segundos e tente novamente.',
+    motivos: [
+      'Os provedores públicos de consulta à Receita Federal (BrasilAPI, MinhaReceita, CNPJ.ws e ReceitaWS) não responderam dentro do tempo limite.',
+      'Por segurança, o cadastro empresarial não é liberado sem confirmação prévia de CNPJ ATIVO.',
+    ],
   };
 }
