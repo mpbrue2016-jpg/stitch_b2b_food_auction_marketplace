@@ -14,6 +14,8 @@ import {
 } from '@/lib/format';
 import { useAuth } from '@/components/AuthProvider';
 import { useEnvironment } from '@/components/EnvironmentProvider';
+import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter';
+import { validateStrongPassword } from '@/lib/password-policy';
 import type { PerfilComercial, TipoPessoa } from '@/lib/types';
 
 type ProfileCardOption = {
@@ -78,6 +80,7 @@ export default function CadastroPage() {
   const [cnae, setCnae] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [telefone, setTelefone] = useState('');
   const [cidade, setCidade] = useState('São Paulo');
@@ -110,28 +113,39 @@ export default function CadastroPage() {
     setSubmitError(null);
   };
 
-  const handleConsultCnpj = async () => {
-    if (!cnpj.trim()) return;
+  const verifyCnpjAtReceita = async (cnpjValue: string): Promise<boolean> => {
     setCnpjError(null);
     setCnpjVerified(false);
+    setSituacaoReceita(null);
 
-    if (!isValidCnpjDigits(cnpj)) {
+    if (!isValidCnpjDigits(cnpjValue)) {
       setCnpjError(
         'CNPJ inválido. Verifique os 14 dígitos informados (dígitos verificadores não conferem).'
       );
-      return;
+      return false;
     }
 
     setValidatingCnpj(true);
 
     try {
       const res = await fetch(
-        `/api/cnpj?cnpj=${encodeURIComponent(cnpj)}&role=${encodeURIComponent(rolePreferida)}`
+        `/api/cnpj?cnpj=${encodeURIComponent(cnpjValue)}&role=${encodeURIComponent(rolePreferida)}`,
+        { cache: 'no-store' }
       );
-      const data = await res.json();
-      if (!res.ok) {
-        setCnpjError(data?.error || 'Não foi possível validar o CNPJ informado.');
-        return;
+      const data = await res.json().catch(() => null);
+      const situacao = String(data?.situacaoCadastral || '').toUpperCase();
+
+      if (!res.ok || !data?.verified || situacao !== 'ATIVA') {
+        if (situacao) setSituacaoReceita(situacao);
+        setCnpjVerified(false);
+        const empresaLabel = data?.razaoSocial ? `${data.razaoSocial}: ` : '';
+        setCnpjError(
+          `${empresaLabel}${
+            data?.error ||
+            'CNPJ irregular ou não ativo na Receita Federal. Apenas empresas com situação ATIVA podem se cadastrar.'
+          }`
+        );
+        return false;
       }
 
       setRazaoSocial(data.razaoSocial || '');
@@ -139,13 +153,20 @@ export default function CadastroPage() {
       setCnae(data.cnae || '');
       if (data.cidade) setCidade(data.cidade);
       if (data.uf) setUf(data.uf);
-      setSituacaoReceita(data.situacaoCadastral || 'ATIVA');
+      setSituacaoReceita('ATIVA');
       setCnpjVerified(true);
+      return true;
     } catch {
       setCnpjError('Falha de comunicação ao consultar Receita Federal. Tente novamente.');
+      return false;
     } finally {
       setValidatingCnpj(false);
     }
+  };
+
+  const handleConsultCnpj = async () => {
+    if (!cnpj.trim()) return;
+    await verifyCnpjAtReceita(cnpj);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -172,14 +193,30 @@ export default function CadastroPage() {
       }
     }
 
-    if (!password || password.length < 6) {
-      setSubmitError('A senha deve conter pelo menos 6 caracteres.');
+    const passwordCheck = validateStrongPassword(password, { email, cpf, cnpj });
+    if (!passwordCheck.valid) {
+      setSubmitError(passwordCheck.error || 'A senha não atende aos requisitos mínimos de segurança.');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setSubmitError('A confirmação de senha não confere com a senha digitada.');
       return;
     }
 
     if (!aceitouTermos) {
       setSubmitError('É obrigatório ler e aceitar os Termos de Uso e a Política de Privacidade.');
       return;
+    }
+
+    if (tipoPessoa === 'PJ' && (!cnpjVerified || situacaoReceita !== 'ATIVA')) {
+      const rfOk = await verifyCnpjAtReceita(cnpj);
+      if (!rfOk) {
+        setSubmitError(
+          'Cadastro bloqueado: apenas CNPJs com situação cadastral ATIVA na Receita Federal podem criar conta empresarial.'
+        );
+        return;
+      }
     }
 
     const { configured: runtimeConfigured, client: runtimeSupabase } =
@@ -480,6 +517,7 @@ export default function CadastroPage() {
                     onChange={(e) => {
                       setCnpj(formatCnpj(e.target.value));
                       setCnpjVerified(false);
+                      setSituacaoReceita(null);
                       setCnpjError(null);
                     }}
                     className="flex-1 bg-surface-container-low px-4 py-2.5 rounded-xl border border-outline-variant/40 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary"
@@ -638,32 +676,56 @@ export default function CadastroPage() {
             </div>
           </div>
 
-          <div>
-            <label className="block font-bold text-on-surface uppercase mb-1">
-              Senha de Acesso Oficial (mínimo 6 caracteres):
-            </label>
-            <div className="relative w-full sm:w-1/2">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Crie uma senha segura"
-                className="w-full bg-surface-container-low px-3 py-2 pr-10 rounded-xl border border-outline-variant/30 text-xs"
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface p-1"
-                aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-              >
-                <span className="material-symbols-outlined text-[16px]">
-                  {showPassword ? 'visibility_off' : 'visibility'}
-                </span>
-              </button>
-            </div>
-          </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-on-surface uppercase mb-1">
+                    Senha Forte de Acesso Oficial (mínimo 8 caracteres):
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      minLength={8}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Ex: Varejista#2026"
+                      className="w-full bg-surface-container-low px-3 py-2 pr-10 rounded-xl border border-outline-variant/30 text-xs"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface p-1"
+                      aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                    >
+                      <span className="material-symbols-outlined text-[16px]">
+                        {showPassword ? 'visibility_off' : 'visibility'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-on-surface uppercase mb-1">
+                    Confirmar Senha:
+                  </label>
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Repita a senha forte"
+                    className="w-full bg-surface-container-low px-3 py-2 rounded-xl border border-outline-variant/30 text-xs"
+                    required
+                  />
+                  {confirmPassword.length > 0 && password !== confirmPassword && (
+                    <p className="mt-1 text-[11px] font-bold text-error">
+                      As senhas informadas não coincidem.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <PasswordStrengthMeter password={password} context={{ email, cpf, cnpj }} />
 
           {/* Documentação Opcional para PJ */}
           {tipoPessoa === 'PJ' && (

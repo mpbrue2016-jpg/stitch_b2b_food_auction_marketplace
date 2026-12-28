@@ -95,6 +95,10 @@ jwt_expiry = 3600
 # Habilitar signup
 enable_signup = true
 
+# Política mínima de senha alinhada ao aplicativo (mínimo 8 caracteres + maiúscula, minúscula, número e símbolo)
+minimum_password_length = 8
+password_requirements = "lower_upper_letters_digits_symbols"
+
 # Habilitar confirmação de email
 enable_confirmations = true
 

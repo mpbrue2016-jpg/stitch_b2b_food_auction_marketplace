@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { resolveClientSupabase } from '@/lib/supabase';
+import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter';
+import { validateStrongPassword } from '@/lib/password-policy';
 
 export default function RedefinirSenhaPage() {
   const router = useRouter();
@@ -50,8 +52,9 @@ export default function RedefinirSenhaPage() {
     e.preventDefault();
     setErrorMsg(null);
 
-    if (password.length < 6) {
-      setErrorMsg('A nova senha deve conter no mínimo 6 caracteres.');
+    const passwordCheck = validateStrongPassword(password);
+    if (!passwordCheck.valid) {
+      setErrorMsg(passwordCheck.error || 'A nova senha não atende aos requisitos mínimos de segurança.');
       return;
     }
 
@@ -120,13 +123,14 @@ export default function RedefinirSenhaPage() {
               </label>
               <input
                 type="password"
-                minLength={6}
-                placeholder="Mínimo 6 caracteres"
+                minLength={8}
+                placeholder="Mínimo 8 caracteres com maiúscula, número e símbolo"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full bg-surface-container-low px-3 py-2.5 rounded-xl border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary text-sm"
                 required
               />
+              <PasswordStrengthMeter password={password} />
             </div>
 
             <div>
@@ -135,7 +139,7 @@ export default function RedefinirSenhaPage() {
               </label>
               <input
                 type="password"
-                minLength={6}
+                minLength={8}
                 placeholder="Repita a nova senha"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}

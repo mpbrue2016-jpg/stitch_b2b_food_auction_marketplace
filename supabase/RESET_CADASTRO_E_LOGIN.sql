@@ -10,33 +10,150 @@
 --      public.profiles (preservando dados demo a1000000-* / p1000000-*).
 -- ============================================================================
 
--- 1. Garantir schema mínimo de public.profiles para CPF, CNPJ e Admin Master
+-- 1. Garantir pgcrypto e schema mínimo de public.profiles para CPF, CNPJ e Admin Master
+DO $$
+BEGIN
+    CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA extensions;
+EXCEPTION
+    WHEN OTHERS THEN
+        BEGIN
+            CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+        EXCEPTION WHEN OTHERS THEN NULL;
+        END;
+END $$;
+
 ALTER TABLE public.profiles
     ALTER COLUMN cnpj DROP NOT NULL;
 
 ALTER TABLE public.profiles
     ADD COLUMN IF NOT EXISTS cpf VARCHAR(14),
     ADD COLUMN IF NOT EXISTS tipo_pessoa VARCHAR(10) NOT NULL DEFAULT 'PJ',
-    ADD COLUMN IF NOT EXISTS perfil_comercial VARCHAR(30) NOT NULL DEFAULT 'comprador',
+    ADD COLUMN IF NOT EXISTS perfil_comercial VARCHAR(40) NOT NULL DEFAULT 'comprador',
     ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_cpf_unique
     ON public.profiles (cpf)
     WHERE cpf IS NOT NULL;
 
--- 2. Restaurar função/trigger handle_new_user() compatível com CPF (PF), CNPJ (PJ) e Admin
+DO $$ BEGIN
+    ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_tipo_pessoa_chk;
+    ALTER TABLE public.profiles
+        ADD CONSTRAINT profiles_tipo_pessoa_chk CHECK (tipo_pessoa IN ('PF', 'PJ'));
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+
+DO $$ BEGIN
+    ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_doc_required_chk;
+    ALTER TABLE public.profiles
+        ADD CONSTRAINT profiles_doc_required_chk
+        CHECK (
+            role = 'admin'::public.user_role_type
+            OR (tipo_pessoa = 'PF' AND cpf IS NOT NULL AND LENGTH(TRIM(cpf)) > 0)
+            OR (tipo_pessoa = 'PJ' AND cnpj IS NOT NULL AND LENGTH(TRIM(cnpj)) > 0)
+        );
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+
+-- 2. Corrigir audit_worm_trigger() para aceitar extensions.digest sem quebrar signup
+CREATE OR REPLACE FUNCTION public.audit_worm_trigger()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+    v_payload JSONB;
+    v_protocolo VARCHAR(100);
+    v_hash_input TEXT;
+    v_tipo_evento VARCHAR(100);
+    v_hash_hex VARCHAR(128);
+BEGIN
+    CASE TG_TABLE_NAME
+        WHEN 'auctions' THEN
+            v_tipo_evento := 'leilao_' || LOWER(TG_OP);
+            v_protocolo := 'LOTE-' || COALESCE(NEW.codigo_lote, OLD.codigo_lote);
+        WHEN 'bids' THEN
+            v_tipo_evento := 'lance_' || LOWER(TG_OP);
+            v_protocolo := 'LANCE-' || COALESCE(NEW.id::TEXT, OLD.id::TEXT);
+        WHEN 'orders' THEN
+            v_tipo_evento := 'pedido_' || LOWER(TG_OP);
+            v_protocolo := 'ORDEM-' || COALESCE(NEW.codigo_pedido, OLD.codigo_pedido);
+        WHEN 'profiles' THEN
+            v_tipo_evento := 'perfil_' || LOWER(TG_OP);
+            v_protocolo := 'PERFIL-' || COALESCE(NEW.cnpj, NEW.cpf, OLD.cnpj, OLD.cpf, NEW.id::TEXT, OLD.id::TEXT);
+        WHEN 'webhooks_logs' THEN
+            v_tipo_evento := 'webhook_' || LOWER(TG_OP);
+            v_protocolo := 'WEBHOOK-' || COALESCE(NEW.endpoint, OLD.endpoint);
+        ELSE
+            v_tipo_evento := LOWER(TG_TABLE_NAME) || '_' || LOWER(TG_OP);
+            v_protocolo := 'SYS-' || COALESCE(NEW.id::TEXT, OLD.id::TEXT);
+    END CASE;
+
+    v_payload := jsonb_build_object(
+        'table', TG_TABLE_NAME,
+        'operation', LOWER(TG_OP),
+        'old_data', CASE WHEN TG_OP = 'DELETE' THEN to_jsonb(OLD) ELSE NULL END,
+        'new_data', CASE WHEN TG_OP IN ('INSERT', 'UPDATE') THEN to_jsonb(NEW) ELSE NULL END,
+        'timestamp', TIMEZONE('utc', NOW()),
+        'user_id', auth.uid(),
+        'protocolo', v_protocolo
+    );
+
+    v_hash_input := v_protocolo || '|' || LOWER(TG_OP) || '|' ||
+                    CAST(TIMEZONE('utc', NOW()) AS TEXT) || '|' ||
+                    COALESCE(v_payload::TEXT, '{}');
+
+    BEGIN
+        v_hash_hex := encode(digest(v_hash_input, 'sha256'), 'hex');
+    EXCEPTION
+        WHEN undefined_function THEN
+            v_hash_hex := REPEAT(md5(v_hash_input), 2);
+    END;
+
+    BEGIN
+        INSERT INTO public.audit_worm_logs (
+            id,
+            tipo_evento,
+            protocolo,
+            payload_json,
+            merkle_root_hash,
+            responsavel_id,
+            created_at
+        ) VALUES (
+            gen_random_uuid(),
+            v_tipo_evento,
+            v_protocolo,
+            v_payload,
+            v_hash_hex,
+            auth.uid(),
+            TIMEZONE('utc', NOW())
+        );
+    EXCEPTION
+        WHEN OTHERS THEN
+            RAISE WARNING 'audit_worm_trigger aviso não bloqueante (%): %', TG_TABLE_NAME, SQLERRM;
+    END;
+
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    ELSE
+        RETURN NEW;
+    END IF;
+END;
+$$;
+
+-- 3. Restaurar função/trigger handle_new_user() compatível com CPF (PF), CNPJ (PJ) e Admin
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
     v_meta JSONB := COALESCE(NEW.raw_user_meta_data, '{}'::jsonb);
     v_requested_role TEXT := COALESCE(v_meta->>'role', 'comprador');
     v_safe_role public.user_role_type;
     v_tipo_pessoa VARCHAR(10);
-    v_perfil_comercial VARCHAR(30);
+    v_perfil_comercial VARCHAR(40);
     v_cpf VARCHAR(14);
     v_cnpj VARCHAR(18);
     v_razao VARCHAR(255);
@@ -49,7 +166,7 @@ BEGIN
     END;
 
     v_tipo_pessoa := CASE
-        WHEN COALESCE(v_meta->>'tipo_pessoa', '') = 'PF' THEN 'PF'
+        WHEN UPPER(COALESCE(v_meta->>'tipo_pessoa', 'PJ')) = 'PF' THEN 'PF'
         ELSE 'PJ'
     END;
 
@@ -64,11 +181,21 @@ BEGIN
     v_cpf := NULLIF(TRIM(COALESCE(v_meta->>'cpf', '')), '');
     v_cnpj := NULLIF(TRIM(COALESCE(v_meta->>'cnpj', '')), '');
 
-    IF v_tipo_pessoa = 'PJ' AND v_cnpj IS NULL THEN
-        v_cnpj := 'PEND-' || UPPER(SUBSTRING(REPLACE(NEW.id::TEXT, '-', ''), 1, 13));
+    IF v_tipo_pessoa = 'PF' THEN
+        IF v_cpf IS NULL THEN
+            v_cpf := 'PEND-' || UPPER(SUBSTRING(REPLACE(NEW.id::TEXT, '-', ''), 1, 9));
+        END IF;
+        v_cnpj := NULL;
+    ELSE
+        IF v_cnpj IS NULL THEN
+            v_cnpj := 'PEND-' || UPPER(SUBSTRING(REPLACE(NEW.id::TEXT, '-', ''), 1, 13));
+        END IF;
     END IF;
 
-    v_razao := COALESCE(NULLIF(TRIM(COALESCE(v_meta->>'razao_social', '')), ''), 'Empresa em Homologação B2B');
+    v_razao := COALESCE(
+        NULLIF(TRIM(COALESCE(v_meta->>'razao_social', '')), ''),
+        CASE WHEN v_tipo_pessoa = 'PF' THEN 'Operador Pessoa Física' ELSE 'Empresa em Homologação B2B' END
+    );
     v_fantasia := COALESCE(NULLIF(TRIM(COALESCE(v_meta->>'nome_fantasia', '')), ''), v_razao);
 
     INSERT INTO public.profiles (

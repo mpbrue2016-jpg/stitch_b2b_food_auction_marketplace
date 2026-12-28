@@ -13,6 +13,8 @@ import {
   isValidCpfDigits,
 } from '@/lib/security';
 import { isSoleAdminCpf, isSoleAdminEmail } from '@/lib/auth-admin';
+import { consultCnpjReceitaFederal } from '@/lib/cnpj-receita';
+import { validateStrongPassword } from '@/lib/password-policy';
 import { formatCnpj, formatCpf, formatPhoneBr } from '@/lib/format';
 import type { PerfilComercial, TipoPessoa } from '@/lib/types';
 
@@ -36,7 +38,11 @@ function translateSignupError(raw?: string | null): { message: string; status: n
     return { message: 'Formato de e-mail rejeitado pelo provedor de autenticação.', status: 400 };
   }
   if (lower.includes('password') && (lower.includes('weak') || lower.includes('short') || lower.includes('characters'))) {
-    return { message: 'A senha precisa ser mais forte (mínimo 6 caracteres).', status: 400 };
+    return {
+      message:
+        'A senha não atende aos requisitos mínimos de segurança (mínimo 8 caracteres, maiúscula, minúscula, número e símbolo).',
+      status: 400,
+    };
   }
   if (lower.includes('duplicate key') || lower.includes('23505')) {
     return {
@@ -119,9 +125,14 @@ export async function POST(req: NextRequest) {
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return NextResponse.json({ error: 'Informe um e-mail corporativo ou pessoal válido.' }, { status: 400 });
     }
-    if (cleanPassword.length < 6) {
+    const passwordCheck = validateStrongPassword(cleanPassword, {
+      email: cleanEmail,
+      cpf: cpf ? String(cpf) : undefined,
+      cnpj: cnpj ? String(cnpj) : undefined,
+    });
+    if (!passwordCheck.valid) {
       return NextResponse.json(
-        { error: 'A senha deve conter pelo menos 6 caracteres.' },
+        { error: passwordCheck.error || 'Senha fora dos padrões de segurança.' },
         { status: 400 }
       );
     }
@@ -169,6 +180,20 @@ export async function POST(req: NextRequest) {
         );
       }
       formattedCnpj = formatCnpj(String(cnpj));
+
+      // Validação obrigatória na Receita Federal: bloqueia CNPJ BAIXADO, SUSPENSO, INAPTO, NULO ou inexistente
+      const receitaOutcome = await consultCnpjReceitaFederal(formattedCnpj);
+      if (!receitaOutcome.ok) {
+        return NextResponse.json(
+          {
+            error: receitaOutcome.error,
+            reason: receitaOutcome.reason,
+            situacaoCadastral: receitaOutcome.data?.situacaoCadastral,
+          },
+          { status: receitaOutcome.httpStatus }
+        );
+      }
+
       if (cpf && String(cpf).trim()) {
         if (!isValidCpfDigits(String(cpf))) {
           return NextResponse.json(

@@ -159,4 +159,52 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
       page.getByRole('heading', { name: /Gestão de Banners Rotativos da Home/i })
     ).toBeVisible();
   });
+
+  test('Cadastro bloqueia senha fraca na API e bloqueia CNPJ BAIXADO na Receita Federal', async ({
+    page,
+    request,
+  }) => {
+    const weakRes = await request.post('/api/auth/cadastro', {
+      data: {
+        tipoPessoa: 'PF',
+        perfilComercial: 'comprador',
+        email: 'teste.seguranca@empresa.com.br',
+        password: '123',
+        razaoSocial: 'Comprador Teste Segurança',
+        cpf: '52998224725',
+        cidade: 'São Paulo',
+        uf: 'SP',
+        aceitouTermos: true,
+      },
+    });
+    expect(weakRes.status()).toBe(400);
+    const weakJson = await weakRes.json();
+    expect(weakJson.error).toMatch(/mínimo 8 caracteres/i);
+
+    await page.route('**/api/cnpj**', async (route) => {
+      await route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error:
+            'CNPJ bloqueado para cadastro: situação "BAIXADA" na Receita Federal. Apenas empresas com situação cadastral ATIVA podem operar no Varejista Online.',
+          reason: 'inactive_status',
+          verified: false,
+          eligible: false,
+          situacaoCadastral: 'BAIXADA',
+          razaoSocial: 'EMPRESA BAIXADA EXEMPLO LTDA',
+        }),
+      });
+    });
+
+    await page.goto('/cadastro');
+    await expect(page.getByText(/Força da Senha:/i)).toBeVisible();
+
+    const cnpjInput = page.getByPlaceholder('00.000.000/0001-00');
+    await cnpjInput.fill('11222333000181');
+    await page.getByRole('button', { name: /Validar CNPJ/i }).click();
+
+    await expect(page.getByText(/BAIXADA/i).first()).toBeVisible();
+    await expect(page.getByText(/CNPJ Regularizado/i)).toHaveCount(0);
+  });
 });

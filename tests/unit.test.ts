@@ -23,6 +23,8 @@ import {
 import { assertSoleAdminAuthRequest, isAuthorizedAdminProfile } from '../src/lib/auth-admin.ts';
 import { resolveSupabasePublicEnv } from '../src/lib/supabase/config.ts';
 import { validateDocumentInput } from '../src/lib/format.ts';
+import { validateStrongPassword } from '../src/lib/password-policy.ts';
+import { evaluateReceitaCnpjRecord, normalizeSituacaoCadastral } from '../src/lib/cnpj-receita.ts';
 
 test('commission-engine: calculateSplit calcula comissão, repasse líquido e taxa Escrow', () => {
   const res = calculateSplit(10000, 'leilao', 6, 15);
@@ -312,4 +314,73 @@ test('format: validateDocumentInput valida CPF e CNPJ em tempo real e bloqueia d
   const incomplete = validateDocumentInput('529982', 'auto');
   assert.equal(incomplete.kind, 'incomplete');
   assert.equal(incomplete.valid, false);
+});
+
+test('password-policy: rejeita senhas fracas, sequências e dados pessoais; exige complexidade forte', () => {
+  assert.equal(validateStrongPassword('123456').valid, false);
+  assert.equal(validateStrongPassword('12345678').valid, false);
+  assert.equal(validateStrongPassword('abcdefgh').valid, false);
+  assert.equal(validateStrongPassword('SemSimbolo1').valid, false);
+  assert.equal(validateStrongPassword('semmaiuscula1!').valid, false);
+  assert.equal(validateStrongPassword('SEMMINUSCULA1!').valid, false);
+  assert.equal(validateStrongPassword('SemNumero!@').valid, false);
+  assert.equal(validateStrongPassword('Com Espaco1!').valid, false);
+  assert.equal(validateStrongPassword('Abcd12345!@').valid, false);
+  assert.equal(
+    validateStrongPassword('Mercadao#10', { email: 'mercadao@empresa.com.br' }).valid,
+    false
+  );
+  assert.equal(
+    validateStrongPassword('B2B@52998224', { cpf: '529.982.247-25' }).valid,
+    false
+  );
+
+  const ok = validateStrongPassword('Varejista#2026', {
+    email: 'compras@mercado.com.br',
+    cnpj: '11.222.333/0001-81',
+  });
+  assert.equal(ok.valid, true);
+  assert.ok(ok.score >= 3);
+});
+
+test('cnpj-receita: aprova apenas CNPJ ATIVO e bloqueia BAIXADA, SUSPENSA, INAPTA, NULA ou desconhecida', () => {
+  assert.equal(normalizeSituacaoCadastral(null, 2), 'ATIVA');
+  assert.equal(normalizeSituacaoCadastral(null, 8), 'BAIXADA');
+  assert.equal(normalizeSituacaoCadastral(null, null), 'DESCONHECIDA');
+
+  for (const irregular of ['BAIXADA', 'SUSPENSA', 'INAPTA', 'NULA', 'DESCONHECIDA']) {
+    const blocked = evaluateReceitaCnpjRecord({
+      source: 'receita_federal_brasilapi',
+      cnpj: '11222333000181',
+      razaoSocial: 'EMPRESA TESTE LTDA',
+      nomeFantasia: 'EMPRESA TESTE',
+      cnae: '4711-3/02',
+      cidade: 'São Paulo',
+      uf: 'SP',
+      situacaoCadastral: irregular,
+      motivoSituacao: 'EXTINCAO POR ENCERRAMENTO',
+    });
+    assert.equal(blocked.ok, false);
+    if (!blocked.ok) {
+      assert.equal(blocked.reason, 'inactive_status');
+      assert.equal(blocked.httpStatus, 422);
+      assert.equal(blocked.data?.verified, false);
+    }
+  }
+
+  const active = evaluateReceitaCnpjRecord({
+    source: 'receita_federal_brasilapi',
+    cnpj: '06990590000123',
+    razaoSocial: 'EMPRESA ATIVA LTDA',
+    nomeFantasia: 'EMPRESA ATIVA',
+    cnae: '4711-3/02',
+    cidade: 'São Paulo',
+    uf: 'SP',
+    situacaoCadastral: 'Ativa',
+  });
+  assert.equal(active.ok, true);
+  if (active.ok) {
+    assert.equal(active.data.verified, true);
+    assert.equal(active.data.situacaoCadastral, 'ATIVA');
+  }
 });

@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useAuth } from '@/components/AuthProvider';
 import { useEnvironment } from '@/components/EnvironmentProvider';
 import { CompanyProfileAndKycCard } from '@/components/AccountGovernanceSection';
+import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter';
+import { validateStrongPassword } from '@/lib/password-policy';
 import { resolveClientSupabase } from '@/lib/supabase';
 
 export default function PerfilPage() {
@@ -22,8 +24,13 @@ export default function PerfilPage() {
     setPassMessage(null);
     setPassError(null);
 
-    if (newPassword.length < 6) {
-      setPassError('A nova senha deve conter pelo menos 6 caracteres.');
+    const passwordCheck = validateStrongPassword(newPassword, {
+      email: profile?.email,
+      cpf: profile?.cpf,
+      cnpj: profile?.cnpj,
+    });
+    if (!passwordCheck.valid) {
+      setPassError(passwordCheck.error || 'A nova senha não atende aos requisitos mínimos de segurança.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -139,9 +146,9 @@ export default function PerfilPage() {
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              minLength={6}
+              minLength={8}
               required
-              placeholder="Mínimo 6 caracteres"
+              placeholder="Mínimo 8 caracteres fortes"
               className="w-full bg-surface-container-low px-3 py-2.5 rounded-xl border border-outline-variant/30"
             />
           </div>
@@ -151,13 +158,18 @@ export default function PerfilPage() {
               type="password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              minLength={6}
+              minLength={8}
               required
               placeholder="Repita a nova senha"
               className="w-full bg-surface-container-low px-3 py-2.5 rounded-xl border border-outline-variant/30"
             />
           </div>
         </div>
+
+        <PasswordStrengthMeter
+          password={newPassword}
+          context={{ email: profile?.email, cpf: profile?.cpf, cnpj: profile?.cnpj }}
+        />
 
         {passError && (
           <div className="p-3 rounded-xl bg-error-container text-on-error-container font-bold">

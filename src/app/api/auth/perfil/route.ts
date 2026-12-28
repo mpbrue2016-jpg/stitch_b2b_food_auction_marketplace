@@ -13,6 +13,7 @@ import {
   SOLE_ADMIN_CPF_FORMATTED,
 } from '@/lib/auth-admin';
 import { buildAuditHash, isValidCnpjDigits, isValidCpfDigits } from '@/lib/security';
+import { consultCnpjReceitaFederal } from '@/lib/cnpj-receita';
 import { formatCnpj, formatCpf } from '@/lib/format';
 
 export async function GET() {
@@ -261,6 +262,13 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json(
           { error: 'CNPJ com dígitos verificadores inválidos.' },
           { status: 400 }
+        );
+      }
+      const receitaOutcome = await consultCnpjReceitaFederal(body.cnpj);
+      if (!receitaOutcome.ok) {
+        return NextResponse.json(
+          { error: receitaOutcome.error, situacaoCadastral: receitaOutcome.data?.situacaoCadastral },
+          { status: receitaOutcome.httpStatus }
         );
       }
       allowedUpdates.cnpj = formatCnpj(body.cnpj);
