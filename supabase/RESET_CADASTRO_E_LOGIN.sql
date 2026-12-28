@@ -31,9 +31,21 @@ ALTER TABLE public.profiles
     ADD COLUMN IF NOT EXISTS perfil_comercial VARCHAR(40) NOT NULL DEFAULT 'comprador',
     ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_cpf_unique
-    ON public.profiles (cpf)
-    WHERE cpf IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_cpf_perfil_unique
+    ON public.profiles (cpf, perfil_comercial)
+    WHERE cpf IS NOT NULL AND COALESCE(is_demo, FALSE) = FALSE;
+
+ALTER TABLE public.profiles
+    DROP CONSTRAINT IF EXISTS profiles_cnpj_key,
+    DROP CONSTRAINT IF EXISTS profiles_cpf_key;
+
+DROP INDEX IF EXISTS public.profiles_cnpj_key;
+DROP INDEX IF EXISTS public.profiles_cpf_key;
+DROP INDEX IF EXISTS public.idx_profiles_cpf_unique;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_cnpj_perfil_unique
+    ON public.profiles (cnpj, perfil_comercial)
+    WHERE cnpj IS NOT NULL AND COALESCE(is_demo, FALSE) = FALSE;
 
 DO $$ BEGIN
     ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_tipo_pessoa_chk;
@@ -150,7 +162,8 @@ SET search_path = public, extensions
 AS $$
 DECLARE
     v_meta JSONB := COALESCE(NEW.raw_user_meta_data, '{}'::jsonb);
-    v_requested_role TEXT := COALESCE(v_meta->>'role', 'comprador');
+    v_requested_role TEXT := LOWER(TRIM(COALESCE(v_meta->>'role', 'comprador')));
+    v_raw_perfil TEXT := LOWER(TRIM(COALESCE(v_meta->>'perfil_comercial', '')));
     v_safe_role public.user_role_type;
     v_tipo_pessoa VARCHAR(10);
     v_perfil_comercial VARCHAR(40);
@@ -160,22 +173,23 @@ DECLARE
     v_fantasia VARCHAR(255);
     v_email TEXT := LOWER(TRIM(COALESCE(NEW.email, NEW.id::TEXT || '@placeholder.local')));
 BEGIN
-    v_safe_role := CASE
-        WHEN v_requested_role = 'fornecedor' THEN 'fornecedor'::public.user_role_type
-        ELSE 'comprador'::public.user_role_type
-    END;
-
     v_tipo_pessoa := CASE
         WHEN UPPER(COALESCE(v_meta->>'tipo_pessoa', 'PJ')) = 'PF' THEN 'PF'
         ELSE 'PJ'
     END;
 
     v_perfil_comercial := CASE
-        WHEN COALESCE(v_meta->>'perfil_comercial', '') IN ('comprador', 'fornecedor', 'anunciante', 'empresa', 'pessoa_fisica')
-            THEN v_meta->>'perfil_comercial'
+        WHEN v_raw_perfil IN ('comprador', 'fornecedor', 'anunciante', 'empresa', 'pessoa_fisica')
+            THEN v_raw_perfil
         WHEN v_tipo_pessoa = 'PF' THEN 'pessoa_fisica'
-        WHEN v_safe_role = 'fornecedor' THEN 'fornecedor'
+        WHEN v_requested_role = 'fornecedor' THEN 'fornecedor'
         ELSE 'comprador'
+    END;
+
+    v_safe_role := CASE
+        WHEN v_requested_role = 'fornecedor' OR v_perfil_comercial IN ('fornecedor', 'anunciante')
+            THEN 'fornecedor'::public.user_role_type
+        ELSE 'comprador'::public.user_role_type
     END;
 
     v_cpf := NULLIF(TRIM(COALESCE(v_meta->>'cpf', '')), '');

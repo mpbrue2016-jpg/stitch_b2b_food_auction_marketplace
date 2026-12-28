@@ -122,30 +122,48 @@ export default function CadastroPage() {
   useEffect(() => {
     const syncFromStorage = () => {
       const saved = readCadastroDraft();
-      if (!saved) {
-        setDraftHydrated(true);
-        return;
+      if (saved) {
+        setPerfilComercial(saved.perfilComercial);
+        setTipoPessoa(saved.tipoPessoa);
+        setRolePreferida(saved.rolePreferida);
+        setCpf(saved.cpf);
+        setCnpj(saved.cnpj);
+        setRazaoSocial(saved.razaoSocial);
+        setNomeFantasia(saved.nomeFantasia);
+        setCnae(saved.cnae);
+        setEmail(saved.email);
+        setTelefone(saved.telefone);
+        setCidade(saved.cidade || 'São Paulo');
+        setUf(saved.uf || 'SP');
+        setCnpjVerified(saved.cnpjVerified);
+        setSituacaoReceita(saved.situacaoReceita);
+        setAceitouTermos(saved.aceitouTermos);
+        setTermosValidado(saved.termosValidado);
+        setPrivacidadeValidada(saved.privacidadeValidada);
       }
-      setPerfilComercial(saved.perfilComercial);
-      setTipoPessoa(saved.tipoPessoa);
-      setRolePreferida(saved.rolePreferida);
-      setCpf(saved.cpf);
-      setCnpj(saved.cnpj);
-      setRazaoSocial(saved.razaoSocial);
-      setNomeFantasia(saved.nomeFantasia);
-      setCnae(saved.cnae);
-      setEmail(saved.email);
-      setTelefone(saved.telefone);
-      setCidade(saved.cidade || 'São Paulo');
-      setUf(saved.uf || 'SP');
-      setCnpjVerified(saved.cnpjVerified);
-      setSituacaoReceita(saved.situacaoReceita);
-      setAceitouTermos(saved.aceitouTermos);
-      setTermosValidado(saved.termosValidado);
-      setPrivacidadeValidada(saved.privacidadeValidada);
 
       if (typeof window !== 'undefined') {
-        const docValidado = new URLSearchParams(window.location.search).get('docValidado');
+        const params = new URLSearchParams(window.location.search);
+        const docValidado = params.get('docValidado');
+        const tipoParam = params.get('tipo');
+        const tipoMap: Record<string, ProfileCardOption | undefined> = {
+          comprador: PROFILE_OPTIONS.find((p) => p.id === 'comprador'),
+          fornecedor: PROFILE_OPTIONS.find((p) => p.id === 'fornecedor'),
+          anunciante: PROFILE_OPTIONS.find((p) => p.id === 'anunciante'),
+          empresa: PROFILE_OPTIONS.find((p) => p.id === 'empresa'),
+          pf: PROFILE_OPTIONS.find((p) => p.id === 'pessoa_fisica'),
+          pessoa_fisica: PROFILE_OPTIONS.find((p) => p.id === 'pessoa_fisica'),
+        };
+        const chosenFromUrl = tipoParam ? tipoMap[tipoParam.toLowerCase()] : undefined;
+        if (chosenFromUrl && !docValidado) {
+          setPerfilComercial(chosenFromUrl.id);
+          setTipoPessoa(chosenFromUrl.defaultPessoa);
+          if (chosenFromUrl.id === 'fornecedor' || chosenFromUrl.id === 'anunciante') {
+            setRolePreferida('fornecedor');
+          } else if (chosenFromUrl.id === 'comprador' || chosenFromUrl.id === 'pessoa_fisica') {
+            setRolePreferida('comprador');
+          }
+        }
         if (docValidado === 'termos') {
           setRestoredNotice(
             'Termos de Uso validados! Seus dados preenchidos foram preservados no formulário abaixo.'
@@ -649,6 +667,35 @@ export default function CadastroPage() {
 
       {/* Formulário Oficial */}
       <div className="bg-surface-container-lowest p-6 sm:p-8 rounded-2xl border border-outline-variant/30 shadow-sm space-y-6">
+        {(() => {
+          const activeOption = PROFILE_OPTIONS.find((o) => o.id === perfilComercial) || PROFILE_OPTIONS[0];
+          const actingAsSupplier =
+            perfilComercial === 'fornecedor' ||
+            perfilComercial === 'anunciante' ||
+            ((perfilComercial === 'empresa' || perfilComercial === 'pessoa_fisica') &&
+              rolePreferida === 'fornecedor');
+          return (
+            <div className="p-4 rounded-xl bg-primary-fixed/15 border border-primary/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="flex items-start gap-2.5">
+                <span className="material-symbols-outlined text-primary text-[22px] mt-0.5">
+                  {activeOption.icon}
+                </span>
+                <div>
+                  <div className="font-extrabold text-on-surface flex flex-wrap items-center gap-2">
+                    <span>Cadastro Independente: {activeOption.titulo}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-surface-container-lowest border border-outline-variant/40 text-[10px] font-bold uppercase text-primary">
+                      {actingAsSupplier ? 'Perfil Vendedor / Fornecedor' : 'Perfil Comprador B2B'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-on-surface-variant mt-0.5">
+                    Cada perfil opera de forma separada e independente. Um mesmo CNPJ pode manter cadastros distintos de Comprador, Fornecedor, Anunciante ou Empresa usando e-mails próprios.
+                  </p>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {restoredNotice && (
           <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-semibold">

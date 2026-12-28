@@ -289,9 +289,20 @@ export async function POST(req: NextRequest) {
     const resolvedRole: 'comprador' | 'fornecedor' =
       safePerfilComercial === 'fornecedor' ||
       safePerfilComercial === 'anunciante' ||
-      (safePerfilComercial === 'empresa' && rolePreferida === 'fornecedor')
+      ((safePerfilComercial === 'empresa' || safePerfilComercial === 'pessoa_fisica') &&
+        rolePreferida === 'fornecedor')
         ? 'fornecedor'
         : 'comprador';
+
+    const perfilLabels: Record<PerfilComercial, string> = {
+      comprador: 'Comprador',
+      fornecedor: 'Fornecedor',
+      anunciante: 'Vendedor / Anunciante',
+      empresa: 'Empresa (CNPJ)',
+      pessoa_fisica: 'Pessoa Física (CPF)',
+      admin: 'Administrador',
+    };
+    const perfilLabel = perfilLabels[safePerfilComercial];
 
     const metadataPayload = {
       role: resolvedRole,
@@ -315,16 +326,29 @@ export async function POST(req: NextRequest) {
     if (isSupabaseAdminConfigured) {
       const admin = createAdminSupabaseClient();
 
-      // Verifica duplicidade de documento antes de criar no Auth
+      // Verifica duplicidade de documento apenas dentro do mesmo perfil comercial (permite perfis independentes separados)
       if (formattedCnpj) {
         const { data: existingCnpj } = await admin
           .from('profiles')
           .select('id')
           .eq('cnpj', formattedCnpj)
+          .eq('perfil_comercial', safePerfilComercial)
+          .eq('is_demo', false)
           .maybeSingle();
         if (existingCnpj) {
+          const msg = `Já existe uma conta cadastrada com este CNPJ no perfil ${perfilLabel}.`;
           return NextResponse.json(
-            { error: 'Já existe uma conta oficial cadastrada com este CNPJ.' },
+            {
+              error: msg,
+              motivos: [
+                { campo: 'CNPJ da Empresa', motivo: msg },
+                {
+                  campo: 'Perfis Independentes',
+                  motivo:
+                    'Você pode criar cadastros independentes em outro perfil (Comprador, Fornecedor ou Anunciante) utilizando um e-mail próprio de acesso.',
+                },
+              ],
+            },
             { status: 409 }
           );
         }
@@ -334,10 +358,22 @@ export async function POST(req: NextRequest) {
           .from('profiles')
           .select('id')
           .eq('cpf', formattedCpf)
+          .eq('perfil_comercial', safePerfilComercial)
+          .eq('is_demo', false)
           .maybeSingle();
         if (existingCpf) {
+          const msg = `Já existe uma conta cadastrada com este CPF no perfil ${perfilLabel}.`;
           return NextResponse.json(
-            { error: 'Já existe uma conta oficial cadastrada com este CPF.' },
+            {
+              error: msg,
+              motivos: [
+                { campo: 'CPF do Titular', motivo: msg },
+                {
+                  campo: 'Acesso',
+                  motivo: 'Entre pela tela /login ou recupere sua senha em /recuperar-senha.',
+                },
+              ],
+            },
             { status: 409 }
           );
         }
@@ -472,8 +508,64 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Fallback sem service_role: utiliza signUp padrão do Supabase
+    // Fallback sem service_role: pré-verifica disponibilidade por perfil antes do signUp para evitar erro opaco de trigger
     const supabase = createServerSupabaseClient();
+    try {
+      const { data: availability } = await supabase.rpc('check_cadastro_availability', {
+        p_email: cleanEmail,
+        p_cpf: formattedCpf,
+        p_cnpj: formattedCnpj,
+        p_perfil_comercial: safePerfilComercial,
+      });
+
+      if (availability && typeof availability === 'object') {
+        const av = availability as {
+          email_taken?: boolean;
+          cnpj_taken_in_perfil?: boolean;
+          cpf_taken_in_perfil?: boolean;
+          admin_cpf_reserved?: boolean;
+        };
+
+        if (av.admin_cpf_reserved) {
+          const msg = 'Este CPF é reservado exclusivamente ao Administrador Master autorizado.';
+          return NextResponse.json(
+            { error: msg, motivos: [{ campo: 'CPF', motivo: msg }] },
+            { status: 403 }
+          );
+        }
+
+        const conflicts: ValidationReasonItem[] = [];
+        if (av.email_taken) {
+          conflicts.push({
+            campo: 'E-mail de Acesso',
+            motivo:
+              'Este e-mail já está em uso no sistema. Utilize um e-mail exclusivo para este perfil independente ou acesse /login.',
+          });
+        }
+        if (av.cnpj_taken_in_perfil) {
+          conflicts.push({
+            campo: 'CNPJ da Empresa',
+            motivo: `Este CNPJ já possui cadastro ativo no perfil ${perfilLabel}. Para atuar separadamente em outra categoria (Comprador, Fornecedor ou Anunciante), selecione o outro perfil com um e-mail próprio.`,
+          });
+        }
+        if (av.cpf_taken_in_perfil && safeTipoPessoa === 'PF') {
+          conflicts.push({
+            campo: 'CPF do Titular',
+            motivo: `Este CPF já possui cadastro ativo no perfil ${perfilLabel}. Entre em /login ou utilize outro perfil independente.`,
+          });
+        }
+
+        if (conflicts.length > 0) {
+          return NextResponse.json(
+            { error: conflicts[0].motivo, motivos: conflicts },
+            { status: 409 }
+          );
+        }
+      }
+    } catch {
+      // Se a RPC ainda não existir em ambiente local, prossegue para o signUp normalmente
+    }
+
     const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
       email: cleanEmail,
       password: cleanPassword,

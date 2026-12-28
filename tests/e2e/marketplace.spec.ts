@@ -252,5 +252,9 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
     await expect(page.getByText(/Comprimento insuficiente/i)).toBeVisible();
     await expect(page.getByText(/Falta pelo menos 1 letra maiúscula/i)).toBeVisible();
     await expect(page.getByText(/A confirmação de senha está vazia ou não coincide/i)).toBeVisible();
+
+    await page.goto('/cadastro?tipo=fornecedor');
+    await expect(page.getByText(/Cadastro Independente: Fornecedor/i)).toBeVisible();
+    await expect(page.getByText(/Perfil Vendedor \/ Fornecedor/i)).toBeVisible();
   });
 });
