@@ -1,7 +1,9 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { useAuth } from '@/components/AuthProvider';
+import { SESSION_CLEARED_EVENT, useAuth } from '@/components/AuthProvider';
+import { clearCadastroDraft } from '@/lib/cadastro-draft';
+import { clearClientCartOnly } from '@/lib/cart-store';
 import {
   DEMO_ORDERS,
   DEMO_PROPOSALS,
@@ -160,6 +162,7 @@ interface EnvironmentContextValue {
     docaNumero?: string;
   }) => DockAppointment;
   resetSandbox: () => void;
+  resetToPublicCleanSite: () => void;
 }
 
 const EnvironmentContext = createContext<EnvironmentContextValue | null>(null);
@@ -625,6 +628,32 @@ export const EnvironmentProvider: React.FC<{ children: React.ReactNode }> = ({ c
     persistSandbox(initial);
   }, [persistSandbox]);
 
+  const resetToPublicCleanSite = useCallback(() => {
+    setManualChoice(false);
+    setEnvModeState('modelo');
+    setTutorialOpen(false);
+    setSandbox(createInitialSandbox());
+    clearCadastroDraft();
+    clearClientCartOnly();
+    try {
+      window.sessionStorage.removeItem(ENV_STORAGE_KEY);
+      window.sessionStorage.removeItem(SANDBOX_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleCleared = () => {
+      resetToPublicCleanSite();
+    };
+    window.addEventListener(SESSION_CLEARED_EVENT, handleCleared);
+    return () => {
+      window.removeEventListener(SESSION_CLEARED_EVENT, handleCleared);
+    };
+  }, [resetToPublicCleanSite]);
+
   const isDemoMode = !user || envMode === 'modelo';
 
   return (
@@ -653,6 +682,7 @@ export const EnvironmentProvider: React.FC<{ children: React.ReactNode }> = ({ c
         simulateConfirmDelivery,
         simulateScheduleDock,
         resetSandbox,
+        resetToPublicCleanSite,
       }}
     >
       {children}

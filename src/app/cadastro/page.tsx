@@ -22,6 +22,7 @@ import {
   readCadastroDraft,
   writeCadastroDraft,
 } from '@/lib/cadastro-draft';
+import { clearClientCartOnly } from '@/lib/cart-store';
 import type { PerfilComercial, TipoPessoa } from '@/lib/types';
 
 interface ValidationErrorDetail {
@@ -112,12 +113,18 @@ export default function CadastroPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitErrors, setSubmitErrors] = useState<ValidationErrorDetail[]>([]);
   const [approvedModal, setApprovedModal] = useState(false);
+  const [createdSummary, setCreatedSummary] = useState<{
+    titular: string;
+    perfil: string;
+    email: string;
+  } | null>(null);
   const [needsEmailConfirm, setNeedsEmailConfirm] = useState(false);
   const [redirectRoute, setRedirectRoute] = useState('/painel/comprador?env=original&welcome=1');
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
   const [kycUploadWarning, setKycUploadWarning] = useState<string | null>(null);
   const docInputRef = React.useRef<HTMLInputElement | null>(null);
+  const skipDraftSaveRef = React.useRef(false);
 
   useEffect(() => {
     const syncFromStorage = () => {
@@ -202,8 +209,8 @@ export default function CadastroPage() {
   }, []);
 
   useEffect(() => {
-    if (!draftHydrated || approvedModal) return;
-    writeCadastroDraft({
+    if (!draftHydrated || approvedModal || skipDraftSaveRef.current) return;
+    const draftPayload = {
       perfilComercial,
       tipoPessoa,
       rolePreferida,
@@ -221,7 +228,9 @@ export default function CadastroPage() {
       aceitouTermos,
       termosValidado,
       privacidadeValidada,
-    });
+    };
+    if (!hasSubstantialDraftData(draftPayload)) return;
+    writeCadastroDraft(draftPayload);
   }, [
     draftHydrated,
     approvedModal,
@@ -270,6 +279,8 @@ export default function CadastroPage() {
     setRestoredNotice(null);
     setSubmitError(null);
     setSubmitErrors([]);
+    setSelectedFiles([]);
+    setSelectedDocs([]);
   };
 
   const persistCurrentDraftNow = () => {
@@ -591,7 +602,16 @@ export default function CadastroPage() {
         setNeedsEmailConfirm(true);
       }
 
+      const summarySnapshot = {
+        titular: nomeFantasia || razaoSocial,
+        perfil: perfilComercial,
+        email: cleanEmail,
+      };
+      skipDraftSaveRef.current = true;
       clearCadastroDraft();
+      clearClientCartOnly();
+      handleResetDraft();
+      setCreatedSummary(summarySnapshot);
       setRedirectRoute(data?.redirectTo || '/painel/comprador?env=original&welcome=1');
       setApprovedModal(true);
     } catch {
@@ -1230,18 +1250,18 @@ export default function CadastroPage() {
               </h3>
               <p className="text-xs text-on-surface-variant mt-1">
                 {needsEmailConfirm
-                  ? `Enviamos um link de confirmação para ${email.trim().toLowerCase()}. Após confirmar o e-mail, faça seu primeiro login para abrir seu painel oficial.`
+                  ? `Enviamos um link de confirmação para ${createdSummary?.email || ''}. Após confirmar o e-mail, faça seu primeiro login para abrir seu painel oficial.`
                   : 'Seu perfil verdadeiro foi vinculado exclusivamente à sua conta no Ambiente Original, com tutorial inicial pronto para orientar seus primeiros passos.'}
               </p>
             </div>
             <div className="p-3 bg-surface-container-low rounded-xl text-xs text-left space-y-1">
               <div className="flex justify-between">
                 <span className="text-on-surface-variant">Titular:</span>
-                <span className="font-bold text-on-surface">{nomeFantasia || razaoSocial}</span>
+                <span className="font-bold text-on-surface">{createdSummary?.titular || '—'}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-on-surface-variant">Perfil:</span>
-                <span className="font-bold text-secondary uppercase">{perfilComercial}</span>
+                <span className="font-bold text-secondary uppercase">{createdSummary?.perfil || 'comprador'}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-on-surface-variant">Ambiente Ativo:</span>

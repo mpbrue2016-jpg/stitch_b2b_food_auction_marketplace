@@ -324,4 +324,76 @@ test.describe('Varejista Online — Validação E2E no Navegador', () => {
     await expect(page.getByRole('button', { name: 'Anunciante', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /Entrar como Anunciante Pago/i })).toBeVisible();
   });
+
+  test('Cadastro limpa formulário e rascunhos ao concluir e saída restaura site limpo com conteúdos públicos', async ({
+    page,
+  }) => {
+    await page.route('**/api/auth/cadastro', async (route) => {
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ok: true,
+          requiresEmailConfirmation: true,
+          redirectTo: '/painel/comprador?env=original&welcome=1',
+        }),
+      });
+    });
+
+    await page.goto('/cadastro');
+    await page.getByRole('button', { name: /Pessoa Física \(CPF\)/i }).first().click();
+    await page.getByPlaceholder('000.000.000-00').fill('52998224725');
+    await page.getByPlaceholder('Seu nome completo').fill('Maria Helena Varejo');
+    await page.getByPlaceholder('contato@suaempresa.com.br').fill('maria.helena@mercado.com.br');
+    await page.getByPlaceholder('(11) 99999-0000').fill('11977776666');
+    await page.getByPlaceholder('Ex: Varejista#2026').fill('Varejista#2026');
+    await page.getByPlaceholder('Repita a senha forte').fill('Varejista#2026');
+    await page.locator('input[type="checkbox"]').check();
+
+    await page.getByRole('button', { name: /Criar Minha Conta Oficial no Ambiente Original/i }).click();
+    await expect(page.getByRole('heading', { name: /Conta Oficial Criada com Sucesso!/i })).toBeVisible();
+
+    // Confirma que os inputs foram imediatamente limpos (voltando ao padrão limpo) e o rascunho removido do storage
+    await expect(page.getByPlaceholder('contato@suaempresa.com.br')).toHaveValue('');
+    await expect(page.getByPlaceholder('00.000.000/0001-00')).toHaveValue('');
+    const draftAfterSubmit = await page.evaluate(() =>
+      window.localStorage.getItem('varejista_cadastro_draft_v1')
+    );
+    expect(draftAfterSubmit).toBeNull();
+
+    // Ao retornar para /cadastro a página carrega limpa sem dados anteriores
+    await page.goto('/cadastro');
+    await expect(page.getByPlaceholder('contato@suaempresa.com.br')).toHaveValue('');
+    await page.getByRole('button', { name: /Pessoa Física \(CPF\)/i }).first().click();
+    await expect(page.getByPlaceholder('Seu nome completo')).toHaveValue('');
+    await expect(page.getByPlaceholder('000.000.000-00')).toHaveValue('');
+
+    // Ao encerrar sessão / limpar estado do usuário, a Home volta limpa com os conteúdos públicos
+    await page.goto('/');
+    await expect(page.getByText(/Carregando pregões/i)).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Ver todos os \d+ pregões/i })).toBeVisible();
+    await page.evaluate(() => {
+      window.sessionStorage.setItem('varejista_online_env_mode_v1', 'original');
+      window.localStorage.setItem('varejista_b2b_cart_v1', '[{"quantidade":1}]');
+      window.dispatchEvent(new Event('varejista-session-cleared'));
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => ({
+          env: window.sessionStorage.getItem('varejista_online_env_mode_v1'),
+          cart: window.localStorage.getItem('varejista_b2b_cart_v1'),
+        }))
+      )
+      .toEqual({ env: null, cart: null });
+
+    await expect(
+      page.getByRole('heading', { name: /Leilões ao Vivo Terminando Hoje/i })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /Usuários Separados por Classificação & Principais Ações/i })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /Anunciantes de Produtos & Serviços Parceiros/i })
+    ).toBeVisible();
+  });
 });

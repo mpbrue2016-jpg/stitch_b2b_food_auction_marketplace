@@ -7,7 +7,32 @@ import {
   resolveClientSupabase,
   supabase,
 } from '@/lib/supabase';
+import { clearCadastroDraft } from '@/lib/cadastro-draft';
+import { clearClientCartOnly } from '@/lib/cart-store';
 import type { UserProfile } from '@/lib/types';
+
+export const SESSION_CLEARED_EVENT = 'varejista-session-cleared';
+
+export function clearClientSessionArtifacts(): void {
+  clearCadastroDraft();
+  clearClientCartOnly();
+  if (typeof window === 'undefined') return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const k = window.sessionStorage.key(i);
+      if (k && (k.startsWith('varejista_online_') || k.startsWith('pix_charge_'))) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      window.sessionStorage.removeItem(k);
+    }
+    window.dispatchEvent(new Event(SESSION_CLEARED_EVENT));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface NotificationItem {
   id: string;
@@ -149,17 +174,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [refreshProfile]);
 
   const signOut = useCallback(async () => {
-    if (getIsSupabaseConfigured()) {
-      try {
-        await supabase.auth.signOut();
-      } catch {
-        // ignore network errors on signOut
+    try {
+      const { configured, client } = await resolveClientSupabase();
+      if (configured) {
+        await client.auth.signOut({ scope: 'local' });
+      } else if (getIsSupabaseConfigured()) {
+        await supabase.auth.signOut({ scope: 'local' });
       }
+    } catch {
+      // ignore network errors on signOut
+    } finally {
+      setUser(null);
+      setProfile(null);
+      setNotifications([]);
+      setDocuments([]);
+      clearClientSessionArtifacts();
     }
-    setUser(null);
-    setProfile(null);
-    setNotifications([]);
-    setDocuments([]);
   }, []);
 
   return (

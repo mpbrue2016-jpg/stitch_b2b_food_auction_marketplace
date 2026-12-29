@@ -137,6 +137,16 @@ export function updateLotQuantity(lotId: string, delta: number): CartItem[] {
   return updated;
 }
 
+export function clearClientCartOnly(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(CART_STORAGE_KEY);
+    window.dispatchEvent(new Event(CART_UPDATED_EVENT));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function clearCart(): void {
   saveCartItems([]);
   if (typeof window !== 'undefined') {

@@ -20,7 +20,7 @@ export const Header: React.FC = () => {
   const pathname = usePathname();
   const router = useRouter();
   const { user, profile, notifications, loading: authLoading, signOut } = useAuth();
-  const { isDemoMode, envMode, setEnvMode, openTutorial, sandbox } = useEnvironment();
+  const { isDemoMode, envMode, setEnvMode, openTutorial, sandbox, resetToPublicCleanSite } = useEnvironment();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
@@ -97,8 +97,12 @@ export const Header: React.FC = () => {
 
   const handleSignOut = async () => {
     await signOut();
+    resetToPublicCleanSite();
+    setSearchQuery('');
+    setSearchCategory('todas');
     setMobileMenuOpen(false);
     router.push('/');
+    router.refresh();
   };
 
   const isSoleAdmin = isAuthorizedAdminProfile(profile);
